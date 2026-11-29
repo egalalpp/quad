@@ -1244,6 +1244,21 @@ body.page-open .line-handle {
   font-variant-numeric: tabular-nums;
 }
 
+.icon-mini {
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  color: var(--muted);
+}
+
+.icon-mini:hover:enabled {
+  color: var(--text);
+}
+
+.icon-mini.is-active {
+  color: var(--accent);
+}
+
 .volume {
   --value: 70%;
   width: 84px;

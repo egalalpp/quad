@@ -31,6 +31,14 @@ contextBridge.exposeInMainWorld('music', {
   togglePlaylistTrack: (id, track) => ipcRenderer.invoke('playlists:toggle', id, track),
   collection: (id, collectionId, offset) => ipcRenderer.invoke('music:collection', id, collectionId, offset),
   copyText: (text) => ipcRenderer.invoke('app:copy', text),
+  miniToggle: (on, width) => ipcRenderer.invoke('mini:toggle', on, width),
+  miniState: (state) => ipcRenderer.send('mini:state', state),
+  miniQueue: (queue) => ipcRenderer.send('mini:queue', queue),
+  onMiniCommand: (callback) => ipcRenderer.on('mini:command', (_event, command, value) => callback(command, value)),
+  discordConfigure: (options) => ipcRenderer.invoke('discord:configure', options),
+  discordStatus: () => ipcRenderer.invoke('discord:status'),
+  discordOpenPortal: () => ipcRenderer.send('discord:open-portal'),
+  onDiscordStatus: (callback) => ipcRenderer.on('discord:status', (_event, status) => callback(status)),
   reorderPlaylist: (id, keys) => ipcRenderer.invoke('playlists:reorder', id, keys),
 });
 
@@ -49,6 +57,7 @@ contextBridge.exposeInMainWorld('windowControls', {
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
   close: () => ipcRenderer.send('window:close'),
+  setCloseToTray: (on) => ipcRenderer.send('window:close-to-tray', Boolean(on)),
   setZoom: (factor) => webFrame.setZoomFactor(factor),
   onMaximizedChange: (callback) => {
     ipcRenderer.on('window:maximized', (_event, isMaximized) => callback(isMaximized));

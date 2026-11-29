@@ -328,6 +328,66 @@
   const savedDevice = localStorage.getItem(DEVICE_KEY);
   if (savedDevice && savedDevice !== 'default') useDevice(savedDevice).catch(() => {});
 
+  /* Discord Rich Presence */
+
+  const DISCORD_KEY = 'quad.discord';
+  const discordToggle = document.getElementById('discord-toggle');
+  const discordStatus = document.getElementById('discord-status');
+
+  const savedDiscord = JSON.parse(localStorage.getItem(DISCORD_KEY) ?? 'null');
+  let discordEnabled = Boolean(savedDiscord?.enabled);
+
+  function renderDiscordStatus(st) {
+    if (!discordEnabled) {
+      discordStatus.textContent = 'Показывать играющий трек в статусе Discord с обложкой и таймингом';
+      return;
+    }
+    if (st?.state === 'connected') {
+      discordStatus.textContent = st.detail ? `Подключено к Discord · ${st.detail}` : 'Подключено к Discord';
+    } else if (st?.state === 'error') {
+      discordStatus.textContent = st.detail || 'Ошибка подключения к Discord';
+    } else {
+      discordStatus.textContent = st?.detail || 'Ожидание запуска Discord…';
+    }
+  }
+
+  async function syncDiscord() {
+    localStorage.setItem(DISCORD_KEY, JSON.stringify({ enabled: discordEnabled }));
+    discordToggle.classList.toggle('is-on', discordEnabled);
+    discordToggle.setAttribute('aria-checked', String(discordEnabled));
+    const st = await music.discordConfigure({ enabled: discordEnabled }).catch(() => null);
+    renderDiscordStatus(st);
+  }
+
+  discordToggle.addEventListener('click', () => {
+    discordEnabled = !discordEnabled;
+    syncDiscord();
+  });
+  music.onDiscordStatus(renderDiscordStatus);
+  syncDiscord();
+
+  /* Трей */
+
+  const TRAY_KEY = 'quad.closeToTray';
+  const traySection = document.getElementById('tray-section');
+  const trayToggle = document.getElementById('tray-toggle');
+  if (windowControls.platform === 'darwin') {
+    traySection.hidden = true;
+  } else {
+    let closeToTray = localStorage.getItem(TRAY_KEY) !== '0';
+    const renderTrayToggle = () => {
+      trayToggle.classList.toggle('is-on', closeToTray);
+      trayToggle.setAttribute('aria-checked', String(closeToTray));
+      windowControls.setCloseToTray(closeToTray);
+    };
+    trayToggle.addEventListener('click', () => {
+      closeToTray = !closeToTray;
+      localStorage.setItem(TRAY_KEY, closeToTray ? '1' : '0');
+      renderTrayToggle();
+    });
+    renderTrayToggle();
+  }
+
   applyGains();
   renderCurve();
   renderPresets();

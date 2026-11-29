@@ -348,6 +348,20 @@
     });
   }
 
+  function setMode(nextMode) {
+    if (!['familiar', 'mix', 'discover'].includes(nextMode)) return;
+    const changed = nextMode !== mode;
+    mode = nextMode;
+    localStorage.setItem(MODE_KEY, mode);
+    showMode();
+    if (isActive()) {
+      if (changed) applyChanges();
+    } else {
+      start();
+    }
+    document.dispatchEvent(new CustomEvent('quad:wave-changed'));
+  }
+
   modeButtons.forEach((button) => {
     button.addEventListener('click', () => {
       if (button.dataset.waveMode === mode) return;
@@ -355,6 +369,7 @@
       localStorage.setItem(MODE_KEY, mode);
       showMode();
       applyChanges();
+      document.dispatchEvent(new CustomEvent('quad:wave-changed'));
     });
   });
 
@@ -367,5 +382,5 @@
 
   showMode();
   renderTune();
-  window.quadWave = { start, startFrom, isActive };
+  window.quadWave = { start, startFrom, isActive, mode: () => mode, setMode, dislike: dislikeCurrent };
 })();

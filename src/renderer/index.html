@@ -265,6 +265,22 @@
               <div class="playlist-list" id="hidden-list"></div>
             </section>
 
+            <section id="discord-section">
+              <div class="setting-head">
+                <h2 class="setting-title">Discord Rich Presence</h2>
+                <button class="toggle" id="discord-toggle" role="switch" aria-label="Discord Rich Presence"></button>
+              </div>
+              <p class="muted" id="discord-status">Показывать играющий трек в статусе Discord с обложкой и таймингом</p>
+            </section>
+
+            <section id="tray-section">
+              <div class="setting-head">
+                <h2 class="setting-title">Сворачивать в трей при закрытии</h2>
+                <button class="toggle" id="tray-toggle" role="switch" aria-label="Сворачивать в трей при закрытии"></button>
+              </div>
+              <p class="muted">Крестик прячет окно в системный трей — музыка и мини-плеер продолжают работать</p>
+            </section>
+
             <section>
               <div class="setting-head"><h2 class="setting-title">О приложении</h2></div>
               <div class="about-row">
@@ -340,6 +356,9 @@
       </div>
 
       <div class="side">
+        <button class="icon icon-mini" id="btn-mini" aria-label="Мини-плеер в панели задач" aria-pressed="false" data-tip="Мини-плеер в панели задач">
+          <svg viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="2"/><path d="M4 9.5h3"/></svg>
+        </button>
         <span class="muted time" id="time">0:00</span>
         <input class="volume" id="volume" type="range" min="0" max="100" value="70" aria-label="Громкость">
       </div>

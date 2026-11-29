@@ -780,3 +780,15 @@
   cursor: default;
   opacity: 0.4;
 }
+
+.discord-row {
+  margin-top: 10px;
+}
+
+.discord-row[hidden] {
+  display: none;
+}
+
+.discord-row .text-field {
+  flex: 1;
+}

@@ -889,8 +889,12 @@ body:has(.search:focus) .line-top {
   position: relative;
 }
 
+.tracks.is-reordering > li:not(.track-ghost):not(.track-drop-slot) {
+  transition: transform 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
 .track-ghost,
-.track-drop-line {
+.track-drop-slot {
   position: absolute;
   top: 0;
   left: 0;
@@ -905,31 +909,28 @@ body:has(.search:focus) .line-top {
 }
 
 .track-ghost .track-row {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.12);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(14px);
   animation: none;
-  transform: scale(1.015);
+  transform: scale(1.01);
 }
 
 .track-ghost .row-actions .track-action:not(.is-liked) {
   opacity: 0;
 }
 
-.track-drop-line {
-  z-index: 4;
-  left: 6px;
-  right: 6px;
-  height: 2px;
-  margin-top: -1px;
-  border-radius: 1px;
-  background: var(--accent);
-  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.7);
-  transition: transform 90ms ease-out;
+.track-drop-slot {
+  z-index: 1;
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.08);
+  border: 1px dashed rgba(var(--accent-rgb), 0.4);
+  transition: transform 160ms cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 
-.tracks .is-drag-source .track-row {
-  opacity: 0.28;
+.tracks .is-drag-source {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tracks.is-reordering .track-row:hover {

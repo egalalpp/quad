@@ -80,6 +80,7 @@ class TrackList {
   }
 
   clearRows() {
+    if (this.drag) this.drag.cancel();
     this.rendered.clear();
     this.rowHeight = 0;
     this.list.replaceChildren();
@@ -98,7 +99,14 @@ class TrackList {
   createItem(index) {
     const item = quadPlayer.createRow(this.tracks[index], index, this.tracks, { onRemove: this.onRemove });
     item.dataset.index = index;
-    if (this.drag && this.tracks[index] === this.drag.track) item.classList.add('is-drag-source');
+    if (this.drag) {
+      if (this.tracks[index] === this.drag.track) {
+        item.classList.add('is-drag-source');
+      } else {
+        const shift = this.dragShift(index);
+        if (shift !== 0) item.style.transform = `translateY(${shift}px)`;
+      }
+    }
     this.rendered.set(index, item);
     return item;
   }
@@ -361,12 +369,15 @@ class TrackList {
 
     const startX = event.clientX;
     const startY = event.clientY;
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key === 'Escape') stop(false);
+    };
     const move = (moveEvent) => {
+      this.pointerY = moveEvent.clientY;
       if (!this.drag) {
         if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < TrackList.DRAG_START_PX) return;
-        this.beginDrag(index, item, row, startY);
+        this.beginDrag(index, item, row, startY, moveEvent.clientY, () => stop(false));
       }
-      this.pointerY = moveEvent.clientY;
       this.updateDrag();
     };
     const stop = (commit) => {
@@ -374,6 +385,7 @@ class TrackList {
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', cancel);
+      window.removeEventListener('keydown', onKeyDown);
       if (this.drag) this.finishDrag(commit);
     };
     const release = () => stop(true);
@@ -382,14 +394,40 @@ class TrackList {
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', cancel);
+    window.addEventListener('keydown', onKeyDown);
   }
 
-  beginDrag(index, item, row, startY) {
+  dragShift(index) {
+    const { drag, rowHeight } = this;
+    if (!drag) return 0;
+    const { from, target } = drag;
+    if (target > from && index > from && index <= target) return -rowHeight;
+    if (target < from && index >= target && index < from) return rowHeight;
+    return 0;
+  }
+
+  beginDrag(index, item, row, startY, currentY, cancel) {
+    // Останавливаем анимацию появления, иначе после сброса строки снова полетят снизу.
+    this.list.classList.remove('is-fresh');
+    clearTimeout(this.freshTimer);
+
+    const listTop = this.list.getBoundingClientRect().top;
     const box = row.getBoundingClientRect();
+    const grab = Math.max(0, Math.min(this.rowHeight, startY - box.top));
+    const maxTop = Math.max(0, (this.tracks.length - 1) * this.rowHeight);
+    const initialTop = Math.max(0, Math.min(maxTop, currentY - listTop - grab));
+
+    // Начальные координаты задаются ДО вставки в DOM, чтобы ничего не прилетало сверху списка.
+    const slot = document.createElement('li');
+    slot.className = 'track-drop-slot';
+    slot.setAttribute('aria-hidden', 'true');
+    slot.style.height = `${this.rowHeight}px`;
+    slot.style.transform = `translateY(${index * this.rowHeight}px)`;
 
     const ghost = document.createElement('li');
     ghost.className = 'track-ghost';
     ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.transform = `translateY(${initialTop}px)`;
     const copy = row.cloneNode(true);
     copy.classList.remove('is-current');
     copy.removeAttribute('tabindex');
@@ -397,34 +435,43 @@ class TrackList {
     copy.removeAttribute('data-key');
     ghost.append(copy);
 
-    const marker = document.createElement('li');
-    marker.className = 'track-drop-line';
-    marker.setAttribute('aria-hidden', 'true');
-    this.list.append(ghost, marker);
+    this.list.append(slot, ghost);
 
     this.drag = {
       track: this.tracks[index],
-      to: index,
-      grab: startY - box.top,
+      from: index,
+      target: index,
+      grab,
       ghost,
-      marker,
+      slot,
+      cancel,
       scrollFrame: 0,
     };
     item.classList.add('is-drag-source');
     this.list.classList.add('is-reordering');
     document.body.classList.add('is-reordering');
     window.getSelection()?.removeAllRanges();
-    this.autoScroll();
+    this.drag.scrollFrame = requestAnimationFrame(() => this.autoScroll());
   }
 
   updateDrag() {
     const { drag, list, rowHeight, tracks } = this;
     if (!drag || rowHeight === 0) return;
     const y = this.pointerY - list.getBoundingClientRect().top;
-    const top = Math.max(0, Math.min(tracks.length * rowHeight - rowHeight, y - drag.grab));
-    drag.to = Math.max(0, Math.min(tracks.length, Math.round((top + rowHeight / 2) / rowHeight)));
+    const maxTop = Math.max(0, (tracks.length - 1) * rowHeight);
+    const top = Math.max(0, Math.min(maxTop, y - drag.grab));
+    const target = Math.max(0, Math.min(tracks.length - 1, Math.floor((top + rowHeight / 2) / rowHeight)));
+
     drag.ghost.style.transform = `translateY(${top}px)`;
-    drag.marker.style.transform = `translateY(${drag.to * rowHeight}px)`;
+    if (target === drag.target) return;
+
+    drag.target = target;
+    drag.slot.style.transform = `translateY(${target * rowHeight}px)`;
+    for (const [index, item] of this.rendered) {
+      if (index === drag.from) continue;
+      const shift = this.dragShift(index);
+      item.style.transform = shift ? `translateY(${shift}px)` : '';
+    }
   }
 
   // У краёв списка он сам листается, чтобы трек можно было унести далеко.
@@ -439,18 +486,22 @@ class TrackList {
     if (fromTop < SCROLL_EDGE) speed = -SCROLL_SPEED * (1 - Math.max(0, fromTop) / SCROLL_EDGE);
     else if (fromBottom < SCROLL_EDGE) speed = SCROLL_SPEED * (1 - Math.max(0, fromBottom) / SCROLL_EDGE);
     if (speed !== 0) {
+      const before = scroller.scrollTop;
       scroller.scrollTop += speed;
-      this.updateDrag();
+      if (scroller.scrollTop !== before) this.updateDrag();
     }
     drag.scrollFrame = requestAnimationFrame(() => this.autoScroll());
   }
 
   finishDrag(commit) {
-    const { track, to, ghost, marker, scrollFrame } = this.drag;
+    const { track, from, target, ghost, slot, scrollFrame } = this.drag;
     cancelAnimationFrame(scrollFrame);
     ghost.remove();
-    marker.remove();
-    this.list.querySelectorAll('.is-drag-source').forEach((item) => item.classList.remove('is-drag-source'));
+    slot.remove();
+    for (const item of this.rendered.values()) {
+      item.classList.remove('is-drag-source');
+      item.style.removeProperty('transform');
+    }
     this.list.classList.remove('is-reordering');
     document.body.classList.remove('is-reordering');
     this.drag = null;
@@ -462,12 +513,11 @@ class TrackList {
     }, 0);
 
     if (!commit) return;
-    const from = this.tracks.indexOf(track);
-    const target = to > from ? to - 1 : to;
-    if (from < 0 || target === from) return;
+    const currentFrom = this.tracks.indexOf(track);
+    if (currentFrom < 0 || target === from || target === currentFrom) return;
 
     quadPlayer.reorderQueue(this.tracks, () => {
-      this.tracks.splice(from, 1);
+      this.tracks.splice(currentFrom, 1);
       this.tracks.splice(target, 0, track);
     });
     this.resetRendered();

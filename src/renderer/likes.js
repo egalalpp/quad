@@ -19,6 +19,7 @@
     document.querySelectorAll('.track-row').forEach((row) => {
       row.querySelector('.row-like').classList.toggle('is-liked', liked.has(row.dataset.key));
     });
+    document.dispatchEvent(new CustomEvent('quad:likes-changed'));
   }
 
   async function toggle(track) {
@@ -55,6 +56,10 @@
   }
 
   quadPlayer.isLiked = (track) => liked.has(keyOf(track));
+  quadPlayer.toggleLike = () => {
+    const track = quadPlayer.currentTrack();
+    if (track) toggle(track);
+  };
 
   playerButtons.forEach((button) => {
     button.addEventListener('click', () => {

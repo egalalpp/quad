@@ -378,6 +378,7 @@
     );
     renderControls();
     schedulePrepare();
+    sendMiniQueue();
   }
 
   // Трек, поставленный следующим из самой очереди, не должен потом сыграть второй раз.
@@ -778,6 +779,155 @@
   const savedVolume = localStorage.getItem(VOLUME_KEY);
   if (savedVolume !== null) volume.value = savedVolume;
   volume.dispatchEvent(new Event('input'));
+
+  /* Мини-плеер в панели задач */
+
+  const MINI_KEY = 'quad.miniPlayer';
+  const MINI_WIDTH_KEY = 'quad.miniWidth';
+  const MINI_QUEUE_LIMIT = 30;
+  const miniButton = document.getElementById('btn-mini');
+  let miniOn = false;
+  let miniSent = '';
+
+  function sendMiniQueue() {
+    if (!miniOn) return;
+    const planned = upNext.slice(0, 20).map((track, position) => ({
+      position,
+      title: track.title,
+      artists: track.artists,
+      cover: track.cover,
+      durationMs: track.durationMs,
+    }));
+    const upcoming = [];
+    for (let index = queueIndex + 1; index < queue.length && upcoming.length < MINI_QUEUE_LIMIT; index += 1) {
+      const track = queue[index];
+      if (!movedKeys.has(trackKey(track))) {
+        upcoming.push({
+          index,
+          title: track.title,
+          artists: track.artists,
+          cover: track.cover,
+          durationMs: track.durationMs,
+        });
+      }
+    }
+    music.miniQueue({ upNext: planned, upcoming });
+  }
+
+  function sendMini(withProgress = true) {
+    if (!miniOn && withProgress) return;
+    const track = currentTrack();
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0
+      ? audio.duration
+      : (track?.durationMs ?? 0) / 1000;
+    const currentTime = Number.isFinite(audio.currentTime) ? Math.round(audio.currentTime * 10) / 10 : 0;
+    const progress = miniOn && duration > 0
+      ? Math.round((audio.currentTime / duration) * 1000) / 1000
+      : 0;
+    const state = {
+      track: track ? {
+        id: track.id,
+        provider: track.provider,
+        title: track.title,
+        artists: track.artists,
+        artistList: track.artistList,
+        durationMs: track.durationMs,
+        lyrics: track.lyrics ?? null,
+        album: track.album ?? null,
+        cover: track.coverMedium ?? track.cover,
+        url: trackLink(track),
+      } : null,
+      playing: !audio.paused,
+      progress,
+      currentTime,
+      duration: Math.floor(duration),
+      volume: Math.round(audio.volume * 100),
+      liked: Boolean(track && window.quadPlayer?.isLiked?.(track)),
+      waveActive: Boolean(window.quadWave?.isActive?.()),
+      waveMode: window.quadWave?.mode?.() ?? 'mix',
+    };
+    const text = JSON.stringify(state);
+    if (text === miniSent) return;
+    miniSent = text;
+    music.miniState(state);
+  }
+
+  async function setMini(on) {
+    try {
+      const savedWidth = Number(localStorage.getItem(MINI_WIDTH_KEY));
+      miniOn = await music.miniToggle(on, Number.isFinite(savedWidth) && savedWidth > 0 ? savedWidth : undefined);
+    } catch {
+      miniOn = false;
+      showToast('Не удалось открыть мини-плеер');
+    }
+    miniSent = '';
+    localStorage.setItem(MINI_KEY, miniOn ? '1' : '0');
+    miniButton.classList.toggle('is-active', miniOn);
+    miniButton.setAttribute('aria-pressed', String(miniOn));
+    sendMini(false);
+    sendMiniQueue();
+  }
+
+  miniButton.addEventListener('click', () => setMini(!miniOn));
+  music.onMiniCommand(async (command, value) => {
+    if (command === 'toggle') togglePlay();
+    else if (command === 'next') playNext();
+    else if (command === 'prev') playPrevious();
+    else if (command === 'toggle-mini') setMini(!miniOn);
+    else if (command === 'mini-width' && Number.isFinite(value)) {
+      localStorage.setItem(MINI_WIDTH_KEY, String(Math.round(value)));
+    }
+    else if (command === 'like') window.quadPlayer?.toggleLike?.();
+    else if (command === 'dislike') window.quadWave?.dislike?.();
+    else if (command === 'flyout-open') {
+      miniSent = '';
+      sendMini(false);
+      sendMiniQueue();
+    } else if (command === 'volume' && Number.isFinite(value)) {
+      volume.value = String(Math.max(0, Math.min(100, Math.round(value))));
+      volume.dispatchEvent(new Event('input'));
+    } else if (command === 'seek' && Number.isFinite(audio.duration) && Number.isFinite(value)) {
+      const ratio = Math.min(1, Math.max(0, value));
+      audio.currentTime = ratio * audio.duration;
+      showProgress(ratio * 100);
+      time.textContent = formatTime(audio.currentTime);
+    } else if (command === 'play-up-next' && Number.isInteger(value) && upNext[value]) {
+      detour = upNext.splice(value, 1)[0];
+      startTrack(detour);
+    } else if (command === 'remove-up-next' && Number.isInteger(value) && upNext[value]) {
+      removeNext(value);
+    } else if (command === 'play-queue' && Number.isInteger(value) && queue[value]) {
+      playAt(value);
+    } else if (command === 'wave-start') {
+      window.quadWave?.start();
+    } else if (command === 'wave-seed') {
+      const track = currentTrack();
+      if (track) window.quadWave?.startFrom(track);
+    } else if (command === 'wave-mode' && typeof value === 'string') {
+      window.quadWave?.setMode?.(value);
+    } else if (command === 'play-tracks' && Array.isArray(value?.tracks) && value.tracks.length > 0) {
+      const list = value.shuffle ? shuffled(value.tracks) : value.tracks;
+      const startIndex = value.shuffle ? 0 : Math.max(0, Math.min(list.length - 1, value.index ?? 0));
+      play(list, startIndex);
+    } else if (command === 'play-collection' && value?.provider && value?.id) {
+      try {
+        const page = await music.collection(value.provider, value.id, 0);
+        if (page.tracks?.length > 0) play(page.tracks, 0);
+      } catch {
+        showToast('Не удалось открыть коллекцию');
+      }
+    } else if (command === 'open-view' && typeof value === 'string') {
+      document.dispatchEvent(new CustomEvent('quad:close-page'));
+      showView(value);
+    }
+  });
+  volume.addEventListener('input', () => sendMini(false));
+  audio.addEventListener('timeupdate', () => sendMini(true));
+  ['play', 'pause', 'loadedmetadata', 'seeked'].forEach((name) => audio.addEventListener(name, () => sendMini(false)));
+  ['quad:track', 'quad:likes-changed', 'quad:wave-changed'].forEach((name) => {
+    document.addEventListener(name, () => sendMini(false));
+  });
+  if (localStorage.getItem(MINI_KEY) === '1') setMini(true);
 
   window.quadPlayer = {
     audio,

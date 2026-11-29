@@ -1,7 +1,9 @@
-const { app, BrowserWindow, Menu, clipboard, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, protocol, session, shell } = require('electron');
 const path = require('node:path');
+const discord = require('./discord-rpc');
 const downloads = require('./downloads');
 const lyrics = require('./lyrics');
+const miniPlayer = require('./mini-player');
 const playlists = require('./playlists');
 const updater = require('./updater');
 const { planned, scopeOf, services } = require('./providers');
@@ -55,7 +57,70 @@ function allowAudioProcessing() {
 }
 
 let mainWindow = null;
+let tray = null;
 let quitting = false;
+let closeToTray = true;
+let lastMiniState = null;
+let trayKey = '';
+
+function showMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const track = lastMiniState?.track;
+  const playing = Boolean(lastMiniState?.playing);
+  tray.setToolTip(track ? `${track.title} — ${track.artists}` : 'Quad');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Открыть Quad', click: showMainWindow },
+    { type: 'separator' },
+    { label: playing ? 'Пауза' : 'Играть', enabled: Boolean(track), click: () => miniCommand('toggle') },
+    { label: 'Предыдущий трек', enabled: Boolean(track), click: () => miniCommand('prev') },
+    { label: 'Следующий трек', enabled: Boolean(track), click: () => miniCommand('next') },
+    { type: 'separator' },
+    {
+      label: 'Мини-плеер',
+      type: 'checkbox',
+      checked: miniPlayer.isOpen(),
+      click: () => miniCommand('toggle-mini'),
+    },
+    { type: 'separator' },
+    {
+      label: 'Выйти',
+      click: () => {
+        quitting = true;
+        app.quit();
+      },
+    },
+  ]));
+}
+
+// Меню трея пересобирается только при смене трека, паузы или мини-плеера, а не на каждый шаг прогресса.
+function refreshTray() {
+  if (!tray) return;
+  const track = lastMiniState?.track;
+  const playing = Boolean(lastMiniState?.playing);
+  const key = `${track?.title ?? ''}|${track?.artists ?? ''}|${playing}|${miniPlayer.isOpen()}`;
+  if (key === trayKey) return;
+  trayKey = key;
+  updateTrayMenu();
+}
+
+function createTray() {
+  if (isMac || tray) return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icon.ico'));
+  tray = new Tray(icon);
+  tray.on('click', showMainWindow);
+  trayKey = '';
+  refreshTray();
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -85,15 +150,16 @@ function createWindow() {
   win.on('maximize', sendMaximized);
   win.on('unmaximize', sendMaximized);
 
-  // На Mac красная кнопка только прячет окно: музыка играет дальше, значок в доке вернёт окно.
+  // На Mac и при включённом трее крестик только прячет окно: музыка и мини-плеер работают дальше.
   win.on('close', (event) => {
-    if (isMac && !quitting) {
+    if ((isMac || closeToTray) && !quitting) {
       event.preventDefault();
       win.hide();
     }
   });
   win.on('closed', () => {
     mainWindow = null;
+    miniPlayer.close();
   });
 
   win.once('ready-to-show', () => win.show());
@@ -107,6 +173,9 @@ function senderWindow(event) {
 
 ipcMain.on('window:minimize', (event) => senderWindow(event).minimize());
 ipcMain.on('window:close', (event) => senderWindow(event).close());
+ipcMain.on('window:close-to-tray', (_event, on) => {
+  closeToTray = Boolean(on);
+});
 ipcMain.on('window:toggle-maximize', (event) => {
   const win = senderWindow(event);
   if (win.isMaximized()) win.unmaximize();
@@ -230,6 +299,42 @@ ipcMain.handle('playlists:remove', (_event, id) => playlists.remove(id));
 ipcMain.handle('playlists:toggle', (_event, id, track) => playlists.toggleTrack(id, track));
 ipcMain.handle('playlists:reorder', (_event, id, keys) => playlists.reorder(id, keys));
 
+// Мини-плеер: главное окно присылает состояние и очередь, нажатия уходят обратно в него.
+function miniCommand(command, value) {
+  if (!mainWindow) return;
+  if (command === 'show') {
+    showMainWindow();
+    return;
+  }
+  if (command === 'open-view') {
+    showMainWindow();
+    mainWindow.webContents.send('mini:command', command, value);
+    return;
+  }
+  mainWindow.webContents.send('mini:command', command, value);
+}
+
+ipcMain.handle('mini:toggle', (_event, on, width) => {
+  if (on) miniPlayer.open(miniCommand, width);
+  else miniPlayer.close();
+  refreshTray();
+  return miniPlayer.isOpen();
+});
+ipcMain.on('mini:state', (_event, state) => {
+  lastMiniState = state;
+  miniPlayer.update(state);
+  discord.update(state);
+  refreshTray();
+});
+ipcMain.on('mini:queue', (_event, queue) => miniPlayer.updateQueue(queue));
+
+discord.setStatusListener((st) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('discord:status', st);
+});
+ipcMain.handle('discord:configure', (_event, options) => discord.configure(options));
+ipcMain.handle('discord:status', () => discord.status());
+ipcMain.on('discord:open-portal', () => shell.openExternal('https://discord.com/developers/applications'));
+
 ipcMain.handle('app:copy', (_event, text) => {
   if (typeof text !== 'string' || text.length > 2000) throw new Error('Нечего копировать');
   clipboard.writeText(text);
@@ -259,20 +364,30 @@ Menu.setApplicationMenu(isMac
   ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
   : null);
 
-app.whenReady().then(() => {
-  protocol.handle(downloads.FILE_SCHEME, downloads.serveFile);
-  allowAudioProcessing();
-  createWindow();
-  app.on('activate', () => {
-    if (mainWindow) mainWindow.show();
-    else createWindow();
+// Повторный запуск программы просто поднимает уже открытое (или спрятанное в трей) окно.
+const hasLock = app.requestSingleInstanceLock();
+if (!hasLock) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+
+  app.whenReady().then(() => {
+    protocol.handle(downloads.FILE_SCHEME, downloads.serveFile);
+    allowAudioProcessing();
+    createTray();
+    createWindow();
+    app.on('activate', showMainWindow);
   });
-});
+}
 
 app.on('before-quit', () => {
   quitting = true;
+  miniPlayer.close();
+  discord.destroy();
+  tray?.destroy();
+  tray = null;
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin' && (!closeToTray || quitting)) app.quit();
 });
