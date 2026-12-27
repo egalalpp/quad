@@ -1,0 +1,73 @@
+/* Меню использует цвета и скругления плеера, включая акцент из обложки. */
+.choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: calc(9px * var(--round));
+  color: color-mix(in srgb, var(--text) 74%, var(--muted));
+  background: var(--hover);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 160ms, color 160ms;
+}
+.choice > span, .choice-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice:hover, .choice[aria-expanded="true"] { color: var(--text); background: rgba(255,255,255,.1); }
+.choice svg, .choice-item svg { flex: none; width: 15px; height: 15px; stroke-width: 1.4; }
+.choice svg:last-child {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  transition: transform 200ms var(--ease), color 160ms;
+}
+.choice[aria-expanded="true"] svg:last-child { transform: rotate(180deg); color: var(--accent); }
+svg.service-mark { stroke: none; fill: currentColor; }
+.choice-list {
+  position: fixed;
+  z-index: 36;
+  display: grid;
+  width: max-content;
+  max-width: min(320px, 100vw - 16px);
+  gap: 2px;
+  padding: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(255,255,255,.075);
+  border-radius: calc(13px * var(--round));
+  background: color-mix(in srgb, var(--bg) 91%, white);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgba(0,0,0,.45);
+  -webkit-app-region: no-drag;
+}
+.choice-list[hidden] { display: none; }
+.choice-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: calc(7px * var(--round));
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 110ms;
+}
+.choice-item > span { flex: 1; }
+.choice-item > svg:last-child { margin-left: 8px; visibility: hidden; }
+.choice-item.is-pointed { background: var(--hover); }
+.choice-item[aria-selected="true"] { color: var(--accent); }
+.choice-item[aria-selected="true"] > svg:last-child { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .choice-list { animation: choice-open 155ms var(--ease); }
+  @keyframes choice-open { from { opacity: 0; transform: scale(.98); } }
+}

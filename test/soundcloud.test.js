@@ -27,7 +27,7 @@ test('трек приводится к общему формату', () => {
   const track = toTrack(raw);
   assert.equal(track.id, '42');
   assert.equal(track.artists, 'Автор');
-  assert.deepEqual(track.artistList, [{ id: '7', name: 'Автор' }]);
+  assert.deepEqual(track.artistList, [{ id: '7', name: 'Автор', cover: 'https://i1.sndcdn.com/avatars-x-t200x200.jpg' }]);
   assert.equal(track.durationMs, 180000);
   assert.equal(track.coverLarge, 'https://i1.sndcdn.com/artworks-abc-t500x500.jpg');
   assert.equal(track.genre, 'hip-hop');

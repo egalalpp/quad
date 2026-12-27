@@ -6,6 +6,11 @@
   const box = document.getElementById('karaoke');
   const run = document.getElementById('karaoke-run');
   const progress = document.getElementById('karaoke-progress');
+  const stageLabel = document.getElementById('voice-stage');
+  const meter = document.getElementById('voice-progress');
+  const doneLabel = document.getElementById('voice-done');
+  const command = document.getElementById('voice-command');
+  const brand = command.cloneNode(true);
   const level = document.getElementById('karaoke-level');
   const percent = document.getElementById('karaoke-percent');
   const mix = document.getElementById('karaoke-mix');
@@ -31,14 +36,37 @@
     toggle.classList.toggle('is-on', enabled);
     toggle.setAttribute('aria-checked', String(enabled));
     box.hidden = !available();
-    run.textContent = task?.started ? 'Оригинал' : task ? 'Отменить' : 'Quad Voice (beta)';
-    run.title = task?.started ? 'Вернуть исходное звучание и остановить обработку'
-      : task ? 'Остановить обработку' : 'Отделить вокал на этом компьютере';
+    const state = task?.started ? 'mix' : task ? 'busy' : 'idle';
+    if (box.dataset.state !== state) {
+      box.dataset.state = state;
+      if (state === 'idle') command.replaceChildren(...brand.cloneNode(true).childNodes);
+      else command.textContent = state === 'mix' ? 'Оригинал' : 'Отмена';
+      run.setAttribute('aria-label', command.textContent);
+    }
+    run.dataset.tip = task?.started ? 'Вернуть оригинал' : task ? 'Остановить обработку' : 'Убрать вокал';
     mix.hidden = !task?.started;
+  }
+
+  function setMeter(el, value) {
+    el.classList.toggle('is-waiting', value == null);
+    if (value == null) el.removeAttribute('aria-valuenow');
+    else el.setAttribute('aria-valuenow', String(Math.floor(value)));
+    el.style.setProperty('--value', (value ?? 0) + '%');
+  }
+
+  function stage(text = '', value, tip) {
+    progress.hidden = !text;
+    if (stageLabel.textContent !== text) stageLabel.textContent = text;
+    if (tip) progress.dataset.tip = tip;
+    else delete progress.dataset.tip;
+    doneLabel.textContent = value == null ? '' : Math.floor(value) + '%';
+    setMeter(meter, value);
   }
 
   function volume() {
     percent.textContent = level.value + '%';
+    level.style.setProperty('--value', percent.textContent);
+    level.setAttribute('aria-valuetext', percent.textContent);
     player.mix(1 - Number(level.value) / 100);
   }
 
@@ -48,8 +76,7 @@
     active?.controller.abort();
     player.detach();
     audio.voiceActive = false;
-    progress.textContent = '';
-    progress.title = '';
+    stage();
     show();
     if (active) await music.karaokeStop(active.config?.id);
   }
@@ -113,9 +140,9 @@
   function updateProgress(active, backend) {
     const { saved, count } = active;
     const gpu = backend === 'dml';
-    const name = gpu ? 'GPU' : backend === 'cpu' ? 'CPU' : 'CPU · WASM';
-    progress.title = gpu ? 'Видеокарта · DirectML' : 'Процессор · ' + (backend === 'cpu' ? 'ONNX Runtime' : 'WebAssembly');
-    progress.textContent = saved.size === count ? '' : name + ' · ' + Math.floor(100 * saved.size / count) + '%';
+    if (saved.size === count) return stage();
+    const engine = gpu ? 'Видеокарта · DirectML' : 'Процессор · ' + (backend === 'cpu' ? 'ONNX Runtime' : 'WebAssembly');
+    stage(gpu ? 'GPU' : 'CPU', 100 * saved.size / count, engine);
   }
 
   function nextIndex(active) {
@@ -140,7 +167,7 @@
       active.step = buffer.duration;
       active.count = 1;
       active.buffers.set(0, buffer);
-      progress.textContent = '';
+      stage();
       refresh(active);
       return;
     }
@@ -150,12 +177,13 @@
     if (config.length) {
       active.saved = new Set(config.ready);
       active.count = countOf(config.length);
-      progress.textContent = config.complete ? '' : 'Продолжаю обработку…';
+      if (config.complete) stage();
+      else stage('Продолжаю', 100 * active.saved.size / active.count);
       refresh(active);
       if (config.complete) return;
     }
 
-    progress.textContent = 'Читаю аудио…';
+    if (!active.saved.size) stage('Читаю трек');
     const decoder = new OfflineAudioContext(2, 1, config.rate);
     const input = await decode(config.input, signal, decoder);
     signal.throwIfAborted();
@@ -169,7 +197,7 @@
       frame.set(data.subarray(Math.max(0, start), start + config.chunk), Math.max(0, -start));
       return frame;
     };
-    progress.textContent = 'Отделяю вокал…';
+    if (!active.saved.size) stage('Отделяю вокал');
     while (active.saved.size < active.count) {
       signal.throwIfAborted();
       const index = nextIndex(active);
@@ -205,7 +233,7 @@
     volume();
     audio.stopBlend();
     audio.voiceActive = true;
-    progress.textContent = 'Подготовка модели…';
+    stage('Подготовка');
     show();
     try { await prepare(track, active); }
     catch (error) { await fail(active, error); }
@@ -224,11 +252,12 @@
     retry.hidden = stage !== 'error';
     clear.hidden = !state.cached;
     if (loading) {
-      bar.value = 100 * done / bytes;
+      const value = 100 * done / bytes;
+      setMeter(bar, value);
       const mb = (n) => (n / 1e6).toFixed(1).replace('.', ',');
-      size.textContent = Math.floor(bar.value) + '%';
-      bar.title = mb(done) + ' из ' + mb(bytes) + ' МБ';
-      bar.setAttribute('aria-valuetext', size.textContent + ' · ' + bar.title);
+      size.textContent = Math.floor(value) + '%';
+      bar.dataset.tip = mb(done) + ' из ' + mb(bytes) + ' МБ';
+      bar.setAttribute('aria-valuetext', size.textContent + ' · ' + bar.dataset.tip);
     }
     show();
   }

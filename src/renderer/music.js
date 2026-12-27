@@ -27,6 +27,7 @@
   const fadeLabel = document.getElementById('fade-label');
   fade.value = localStorage.getItem('quad.crossfade') ?? '4';
   const showFade = () => {
+    fade.style.setProperty('--value', (100 * fade.valueAsNumber / Number(fade.max)) + '%');
     fadeLabel.textContent = fade.valueAsNumber ? fade.value + ' с' : 'Выключен';
     localStorage.setItem('quad.crossfade', fade.value);
   };
@@ -141,16 +142,18 @@
 
   // Свои подсказки вместо системных: те выбиваются из стиля и появляются с задержкой.
   function showTip(event) {
-    const target = event.target.closest?.('[data-tip]');
+    const clipped = event.target.closest?.('#view-stats .track-title, #view-stats .track-artist');
+    const target = clipped && clipped.scrollWidth > clipped.clientWidth ? clipped : event.target.closest?.('[data-tip]');
     tip.classList.toggle('is-visible', Boolean(target));
     if (!target) return;
 
-    tip.textContent = target.dataset.tip;
+    tip.textContent = target.dataset.tip || target.textContent;
     const box = target.getBoundingClientRect();
     const half = tip.offsetWidth / 2;
     const center = box.left + box.width / 2;
     tip.style.left = `${Math.max(half + 8, Math.min(window.innerWidth - half - 8, center))}px`;
-    tip.style.top = `${(box.height > TALL_TIP_TARGET ? event.clientY - 12 : box.top - 8)}px`;
+    const y = box.height > TALL_TIP_TARGET ? event.clientY - 12 : box.top - 8;
+    tip.style.top = (y < tip.offsetHeight + 4 ? box.bottom + tip.offsetHeight + 7 : y) + 'px';
   }
 
   document.addEventListener('pointerover', showTip);

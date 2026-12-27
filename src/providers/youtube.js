@@ -28,13 +28,14 @@ function duration(text) {
 }
 function toTrack(item) {
   if (!valid(item.id) || !item.snippet || item.status?.embeddable === false) return null;
-  const { title, channelTitle, channelId } = item.snippet;
+  const { title, channelTitle, channelId, thumbnails } = item.snippet;
   const artists = channelTitle || name;
+  const cover = thumbnails?.medium?.url || thumbnails?.default?.url || null;
   return {
     id: item.id, provider: id, providerName: name, title: title || name, artists,
     artistList: [{ id: channelId || item.id, name: artists }], durationMs: duration(item.contentDetails?.duration),
     album: null, albumId: null, genre: null, year: null, lyrics: null, canLike: false, canDownload: false,
-    cover: null, coverMedium: null, coverLarge: null, page: 'https://music.youtube.com/watch?v=' + item.id,
+    cover, coverMedium: cover, coverLarge: thumbnails?.high?.url || cover, page: 'https://music.youtube.com/watch?v=' + item.id,
   };
 }
 
@@ -60,7 +61,9 @@ async function link(text) {
     { signal: AbortSignal.timeout(9000), redirect: 'error' });
   if (!response.ok) throw new Error('Видео недоступно для встраивания');
   const data = await response.json();
-  return toTrack({ id: key, snippet: { title: data.title, channelTitle: data.author_name } });
+  return toTrack({ id: key, snippet: {
+    title: data.title, channelTitle: data.author_name, thumbnails: { medium: { url: data.thumbnail_url } },
+  } });
 }
 
 async function videos(ids) {
@@ -167,6 +170,12 @@ async function artist(channel) {
   return { title: tracks[0]?.artists || name, kind: 'artist', provider: id, collectionId: 'artist:' + channel,
     subtitle: 'Из твоих лайков YouTube', id: channel };
 }
+async function artistCovers(ids) {
+  const channels = ids.filter((key) => /^UC[\w-]{22}$/.test(key));
+  if (!channels.length) return {};
+  const page = await api('channels', { part: 'snippet', id: channels.join(',') });
+  return Object.fromEntries((page.items ?? []).map((item) => [item.id, item.snippet?.thumbnails?.default?.url]));
+}
 async function artistNeighbours(channel) {
   const { tracks } = await collection('artist:' + channel);
   return { popular: tracks, similarArtistIds: [] };
@@ -176,4 +185,4 @@ async function streamUrl(videoId) {
   return { videoId, quality: 'YouTube', preview: false };
 }
 module.exports = { id, name, mediaHosts, valid, link, status, isConnected, login, logout, search,
-  artist, artistNeighbours, similarTracks, likedIds, setLiked, library, collection, randomTracks, streamUrl };
+  artist, artistCovers, artistNeighbours, similarTracks, likedIds, setLiked, library, collection, randomTracks, streamUrl };

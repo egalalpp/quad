@@ -388,6 +388,14 @@ ipcMain.handle('app:copy', (_event, text) => {
 });
 
 ipcMain.handle('music:artist', (_event, id, artistId) => providerById(id).artist(artistId));
+ipcMain.handle('music:artist-covers', async (event, id, ids) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return {};
+  const provider = services.find((s) => s.id === id);
+  if (!provider?.artistCovers || !Array.isArray(ids) || !await provider.isConnected()) return {};
+  const format = id === 'youtube' ? /^[\w-]{1,48}$/ : /^\d{1,24}$/;
+  const keys = [...new Set(ids.slice(0, 10).filter((value) => typeof value === 'string' && format.test(value)))];
+  return keys.length ? provider.artistCovers(keys) : {};
+});
 
 // Треки всех аккаунтов перемешиваются между собой, а не идут блоками по сервисам.
 ipcMain.handle('music:random', async (_event, count) => {

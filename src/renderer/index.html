@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' quad-file:; img-src 'self' quad-file: https://avatars.yandex.net https://*.sndcdn.com; media-src https://*.yandex.net quad-file: https://*.sndcdn.com https://*.soundcloud.cloud">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' quad-file:; img-src 'self' quad-file: https://avatars.yandex.net https://*.sndcdn.com https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com; media-src https://*.yandex.net quad-file: https://*.sndcdn.com https://*.soundcloud.cloud">
   <title>Quad</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="intro.css">
@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="collections.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="choice.css">
+  <link rel="stylesheet" href="stats.css">
   <link rel="stylesheet" href="listening.css">
 </head>
 <body class="on-home">
@@ -235,30 +237,26 @@
         </section>
 
         <section class="view" id="view-stats">
-          <div class="stats-toolbar">
-            <div class="stats-tabs" id="stats-tabs">
-              <button data-tab="summary">Обзор</button>
-              <button data-tab="tops">Топы</button>
-              <button data-tab="patterns">Привычки</button>
-              <button data-tab="history">История</button>
+          <div class="stats-header">
+            <div class="stats-toolbar">
+              <div class="stats-tabs" id="stats-tabs" role="group" aria-label="Статистика">
+                <button data-tab="summary">Обзор</button>
+                <button data-tab="tops">Топы</button>
+                <button data-tab="patterns">Привычки</button>
+                <button data-tab="history">История</button>
+              </div>
+              <div class="stats-period">
+                <button id="period-prev" class="stats-icon" aria-label="Предыдущий период"><svg viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+                <button id="stats-period" aria-label="Период">Месяц</button>
+                <button id="period-next" class="stats-icon" aria-label="Следующий период"><svg viewBox="0 0 16 16"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>
+                <button id="stats-refresh" class="stats-icon" aria-label="Обновить статистику" data-tip="Обновить"><svg viewBox="0 0 16 16"><path d="M13.5 6A5.6 5.6 0 1 0 13 11M13.5 2.5V6H10"/></svg></button>
+              </div>
             </div>
-            <div class="stats-period">
-              <button id="period-prev" aria-label="Предыдущий период">‹</button>
-              <select id="stats-period" aria-label="Период">
-                <option value="month">Месяц</option>
-                <option value="week">7 дней</option>
-                <option value="days">30 дней</option>
-                <option value="year">Год</option>
-                <option value="all">Всё время</option>
-              </select>
-              <button id="period-next" aria-label="Следующий период">›</button>
-              <button id="stats-refresh" aria-label="Обновить статистику" data-tip="Обновить">↻</button>
+            <div class="stats-filters">
+              <span id="stats-range"></span>
+              <button id="stats-source" aria-label="Музыкальный сервис"></button>
+              <button id="stats-origin" aria-label="Раздел"></button>
             </div>
-          </div>
-          <div class="stats-filters">
-            <span id="stats-range"></span>
-            <select id="stats-source" aria-label="Музыкальный сервис"></select>
-            <select id="stats-origin" aria-label="Откуда включили трек"></select>
           </div>
           <div id="stats-report" aria-live="polite"></div>
         </section>
@@ -272,8 +270,8 @@
                 <h2 class="setting-title">Плавный переход</h2>
                 <output id="fade-label" for="crossfade"></output>
               </div>
-              <input id="crossfade" type="range" min="0" max="12" step="1" aria-label="Длительность кроссфейда в секундах">
-              <p class="muted">В конце трека следующий плавно набирает громкость. Для отрывков и видео переход выключен.</p>
+              <input id="crossfade" class="volume" type="range" min="0" max="12" step="1" aria-label="Длительность кроссфейда в секундах">
+              <p class="muted">Без переходов для видео, отрывков и Quad Voice.</p>
             </section>
 
             <section>
@@ -290,7 +288,7 @@
                 <h2 class="setting-title">История и обучение волны</h2>
                 <button class="toggle" id="history-toggle" role="switch" aria-label="Сохранять историю и обучать волну"></button>
               </div>
-              <p class="muted">Quad запоминает прослушивания, время, лайки, пропуски и перемотки на этом устройстве. Если выключить, новые данные не пишутся, волна использует лайки и скрытые треки.</p>
+              <p class="muted">Quad хранит историю и действия на этом устройстве. Выключи запись, чтобы волна учитывала только лайки и скрытые треки.</p>
               <button id="history-clear" class="link">Очистить статистику, историю и профиль вкуса</button>
             </section>
 
@@ -299,7 +297,7 @@
                 <h2 class="setting-title">Quad Voice (beta)</h2>
                 <button class="toggle" id="karaoke-toggle" role="switch" aria-label="Quad Voice (beta)" aria-checked="false" disabled></button>
               </div>
-              <p class="muted">При включении Quad загрузит нейросеть Inst Main (52,8 МБ). Открой локальный или скачанный трек. Обработка начнётся с текущего места. В Windows Quad сам подключит совместимую видеокарту. Часть вокала может остаться.</p>
+              <p class="muted">Убирает вокал в локальных и скачанных треках. При включении загрузится модель Inst Main (52,8 МБ). Часть голоса может остаться.</p>
               <div id="voice-model" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <g class="voice-weight">
@@ -310,7 +308,7 @@
                   <path class="voice-check" pathLength="1" d="m5 12 4.5 4.5L19 7"/>
                 </svg>
                 <span id="voice-status" role="status"></span>
-                <progress id="voice-bar" max="100" aria-label="Загрузка модели Quad Voice (beta)"></progress>
+              <span id="voice-bar" class="voice-meter" role="progressbar" aria-label="Загрузка модели Quad Voice (beta)"><i></i></span>
                 <span id="voice-size"></span>
                 <button id="voice-retry" class="link" hidden>Повторить</button>
               </div>
@@ -464,13 +462,21 @@
     <button class="page-close" id="page-close" aria-label="Закрыть страницу трека">
       <svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg>
     </button>
-    <div id="karaoke" hidden>
-      <button class="row-action" id="karaoke-run" title="Отделить вокал на этом компьютере">Quad Voice (beta)</button>
-      <span class="muted" id="karaoke-progress" aria-live="polite"></span>
-      <label id="karaoke-mix" hidden>Вокал
-        <input type="range" min="0" max="100" step="1" value="0" id="karaoke-level">
+    <div id="karaoke" role="group" aria-label="Quad Voice (beta)" hidden>
+      <span id="karaoke-progress" hidden>
+        <span id="voice-stage" role="status"></span>
+        <span id="voice-progress" class="voice-meter" role="progressbar" aria-label="Отделение вокала"><i></i></span>
+        <span id="voice-done"></span>
+      </span>
+      <label id="karaoke-mix" hidden>
+        <span>Вокал</span>
+        <input class="volume" type="range" min="0" max="100" step="1" value="0" id="karaoke-level" aria-label="Уровень вокала">
         <output for="karaoke-level" id="karaoke-percent">0%</output>
       </label>
+      <button id="karaoke-run" aria-label="Quad Voice (beta)">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path class="voice-lines" d="M2 7.5v3M5.5 5v8M9 2v14m3.5-11v8M16 7.5v3"/><path class="voice-stop" d="m5 5 8 8m0-8-8 8"/></svg>
+        <span id="voice-command">Quad Voice <small>(beta)</small></span>
+      </button>
     </div>
 
     <div class="page-info" id="page-info">
@@ -595,6 +601,7 @@
   <script src="audio-engine.js"></script>
   <script src="listening.js"></script>
   <script src="music.js"></script>
+  <script src="choice.js"></script>
   <script src="connections.js"></script>
   <script src="strings-scene.js"></script>
   <script src="sources.js"></script>

@@ -109,8 +109,7 @@ const quadConnections = (() => {
     await loadLists();
   });
   const exit = signOut(sp, 'spotify');
-  const sources = el('select');
-  sources.setAttribute('aria-label', 'Где искать совпадения');
+  const sources = quadChoice.make('Где искать совпадения', { all: 'Все подключённые' }, 'all', { services: true });
   let active = false;
   let previous = [];
   let generation = 0;
@@ -127,8 +126,8 @@ const quadConnections = (() => {
     sp.commands.replaceChildren();
     sp.message.textContent = lists.length ? 'По кнопке «Подобрать» названия треков и артистов отправятся на поиск в выбранные сервисы.' : 'Списков не найдено';
     if (lists.length) {
-      sources.replaceChildren(new Option('Все подключённые', 'all'),
-        ...quadPlayer.services().filter((s) => s.id !== 'youtube').map((s) => new Option(s.name, s.id)));
+      const available = quadPlayer.services().filter((s) => s.id !== 'youtube');
+      sources.setChoices({ all: 'Все подключённые', ...Object.fromEntries(available.map((s) => [s.id, s.name])) });
       sp.commands.append(sources);
     }
     for (const list of lists) {

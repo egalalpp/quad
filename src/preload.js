@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('music', {
   lyrics: (track) => ipcRenderer.invoke('music:lyrics', track),
   library: () => ipcRenderer.invoke('music:library'),
   artist: (id, artistId) => ipcRenderer.invoke('music:artist', id, artistId),
+  artistCovers: (id, ids) => ipcRenderer.invoke('music:artist-covers', id, ids),
   random: (count) => ipcRenderer.invoke('music:random', count),
   mix: (count, played) => ipcRenderer.invoke('music:mix', count, played),
   likedKeys: () => ipcRenderer.invoke('music:liked-keys'),

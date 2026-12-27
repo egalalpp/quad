@@ -14,7 +14,7 @@
   const names = { yandex: 'Яндекс Музыка', files: 'Файлы', youtube: 'YouTube Music', soundcloud: 'SoundCloud' };
   const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
   const modes = { auto: 'Авто', mix: 'Микс', familiar: 'Любимое', discover: 'Новое' };
-  const normalize = (label) => label.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const normalize = (label) => String(label ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
   const keyOf = (t) => t.artists && !t.artists.startsWith('Неизвестный')
     ? normalize(t.artists + ' · ' + t.title) : t.provider + ':' + t.id;
   const percent = (n, d) => d ? Math.round(100 * n / d) + '%' : '—';
@@ -33,7 +33,7 @@
     if (!ms) return '0 мин';
     if (ms < 60000) return Math.max(1, Math.round(ms / 1000)) + ' с';
     const minutes = Math.floor(ms / 60000);
-    return minutes < 60 ? minutes + ' мин' : Math.floor(minutes / 60) + ' ч ' + (minutes % 60) + ' мин';
+    return minutes < 60 ? minutes + ' мин' : Math.floor(minutes / 60) + ' ч' + (minutes % 60 ? ' ' + (minutes % 60) + ' мин' : '');
   };
   const version = (title) => {
     if (/remix|ремикс|mashup|bootleg/i.test(title)) return 'Ремиксы';
@@ -55,19 +55,129 @@
   }
   function section(title, note) {
     const el = node('section', 'stats-section');
-    el.append(node('h2', '', title));
-    if (note) el.append(node('p', 'stats-note', note));
+    const head = node('div', 'stats-heading');
+    head.append(node('h2', '', title));
+    if (note) head.append(node('span', 'stats-caption', note));
+    el.append(head);
     return el;
   }
-  function tiles(items) {
-    const el = node('div', 'stats-tiles');
+
+  function tiles(items, compact = false) {
+    const el = node('div', compact ? 'stats-tiles is-compact' : 'stats-tiles');
     for (const [label, value, note] of items) {
       const tile = node('div', 'stats-tile');
       tile.append(node('span', '', label), node('strong', '', value));
-      if (note) tile.append(node('small', '', note));
+      if (note) tile.dataset.tip = note;
       el.append(tile);
     }
     return el;
+  }
+
+  function fold(title, ...children) {
+    const el = node('details', 'stats-fold');
+    const head = node('summary');
+    head.append(node('span', '', title), quadChoice.icon('down'));
+    el.append(head, ...children);
+    return el;
+  }
+
+  function imageInto(thumb, url) {
+    if (!url) return;
+    const image = node('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.loading = 'lazy';
+    image.onerror = () => image.remove();
+    image.onload = () => thumb.classList.add('is-loaded');
+    image.src = url;
+    thumb.append(image);
+  }
+
+  function thumbnail(url, artist) {
+    const thumb = node('span', artist ? 'stat-art is-artist' : 'stat-art');
+    thumb.setAttribute('aria-hidden', 'true');
+    if (artist) thumb.append(node('span', '', Array.from(artist.trim())[0]?.toUpperCase() || '•'));
+    else thumb.append(quadChoice.icon('note'));
+    imageInto(thumb, url);
+    return thumb;
+  }
+
+  function trackInfo(title, subtitle) {
+    const text = node('span', 'track-text');
+    text.append(node('span', 'track-title', title));
+    if (subtitle) text.append(node('span', 'track-artist', subtitle));
+    return text;
+  }
+
+  function serviceMark(id) {
+    const el = node('span', 'stat-service');
+    el.setAttribute('aria-hidden', 'true');
+    el.append(quadChoice.logo(id));
+    return el;
+  }
+
+  // Старые записи истории хранят только ID исполнителя. Забираем портреты
+  // видимой десятки одним пакетом, не запрашивая дискографию и похожих артистов.
+  const portraits = new Map();
+  const waiting = new Map();
+  const queued = new Map();
+  function portrait(group) {
+    const key = normalize(group.name);
+    let lookup;
+    for (const { track } of group.items) {
+      const artist = track.artistList?.find((a) => normalize(a.name) === key);
+      if (!artist) continue;
+      if (artist.cover) return thumbnail(artist.cover, group.name);
+      if (!lookup && artist.id && ['yandex', 'soundcloud', 'youtube'].includes(track.provider)) {
+        lookup = { provider: track.provider, id: String(artist.id) };
+      }
+    }
+    if (!lookup) return thumbnail(null, group.name);
+    const { provider, id } = lookup;
+    const cacheKey = provider + ':' + id;
+    const thumb = thumbnail(portraits.get(cacheKey), group.name);
+    if (portraits.has(cacheKey)) return thumb;
+    if (waiting.has(cacheKey)) {
+      waiting.get(cacheKey).push(thumb);
+      return thumb;
+    }
+    waiting.set(cacheKey, [thumb]);
+    if (!queued.has(provider)) {
+      queued.set(provider, []);
+      queueMicrotask(async () => {
+        const ids = queued.get(provider);
+        queued.delete(provider);
+        let covers;
+        try { covers = await music.artistCovers(provider, ids); } catch { /* Нет сети */ }
+        for (const artistId of ids) {
+          const k = provider + ':' + artistId;
+          const url = covers?.[artistId];
+          if (url) {
+            portraits.set(k, url);
+            for (const item of waiting.get(k) || []) if (item.isConnected) imageInto(item, url);
+          }
+          waiting.delete(k);
+        }
+      });
+    }
+    queued.get(provider).push(id);
+    return thumb;
+  }
+
+  function groupInfo(name, group) {
+    const track = group.items[0].track;
+    const info = node('span', 'stat-info');
+    if (name === 'Треки' || name === 'Альбомы') {
+      const cover = group.items.find((p) => p.track.cover || p.track.coverMedium)?.track;
+      const isAlbum = name === 'Альбомы';
+      info.append(thumbnail(cover?.cover || cover?.coverMedium),
+        trackInfo(isAlbum ? track.album : track.title, isAlbum ? track.albumArtists || track.artists : track.artists));
+    } else {
+      if (name === 'Артисты') info.append(portrait(group));
+      if (name === 'Сервисы') info.append(serviceMark(track.provider));
+      info.append(trackInfo(group.name));
+    }
+    return info;
   }
 
   let page = 'summary';
@@ -79,6 +189,8 @@
   let category = 'Треки';
   let historyQuery = '';
   let historyMode = 'all';
+  let patternChart = 'hours';
+  let patternGroup = 'Запуск';
   function dates(index) {
     const now = new Date();
     const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
@@ -95,7 +207,7 @@
   }
   const categories = {
     'Треки': (t) => [t.title + ' · ' + t.artists],
-    'Артисты': (t) => t.artistList.map((a) => a.name),
+    'Артисты': (t) => t.artistList?.length ? t.artistList.map((a) => a.name) : [t.artists],
     'Альбомы': (t) => t.album ? [t.album + ' · ' + (t.albumArtists || t.artists)] : [],
     'Жанры': (t) => [t.genre || 'Без жанра'],
     'Десятилетия': (t) => t.year ? [Math.floor(t.year / 10) * 10 + '-е'] : [],
@@ -106,7 +218,7 @@
     'Версии': (t) => [version(t.title)],
     'Продолжительность': (_t, entry) => [!entry.duration ? 'Нет данных' : entry.duration < 120 ? 'До 2 мин' : entry.duration < 240 ? '2–4 мин' : entry.duration < 360 ? '4–6 мин' : 'Более 6 мин'],
   };
-  function ranks(plays, name) {
+  function ranks(plays, name, metric = 'ms') {
     const groups = new Map();
     for (const item of plays) {
       for (const label of new Set(categories[name](item.track, item))) {
@@ -122,68 +234,96 @@
         group.back += item.back || 0;
       }
     }
-    return [...groups.values()].sort((a, b) => b[order] - a[order] || b.ms - a.ms);
+    return [...groups.values()].sort((a, b) => b[metric] - a[metric] || b.ms - a.ms);
   }
-  function ranking(plays, name, compact = false) {
-    const el = section(name, !compact && name === 'Версии' ? 'Определены по пометкам в названиях' : null);
-    const rows = ranks(plays, name);
-    if (!rows.length) el.append(node('p', 'stats-note', 'У треков нет этих данных'));
-    const max = rows[0]?.[order] || 1;
+  const sortNames = {
+    ms: 'По времени', count: 'По прослушиваниям', ends: 'По дослушиваниям',
+    skips: 'По пропускам', back: 'По возвратам',
+  };
+  const namesOf = (items) => Object.fromEntries(items.map((s) => [s, s]));
+  function ranking(plays, name, compact = false, metric = 'ms', rows = ranks(plays, name, metric)) {
+    const el = node('section', 'stats-section stat-ranking');
+    el.setAttribute('aria-label', name);
+    if (compact) {
+      const head = button(name, () => {
+        category = name;
+        order = 'ms';
+        navigate('tops');
+      }, 'stats-more-link');
+      head.append(quadChoice.icon('right'));
+      head.setAttribute('aria-label', 'Открыть топ · ' + name);
+      el.append(head);
+    }
+    if (!rows.length) {
+      el.append(node('p', 'stats-note', 'Нет данных'));
+      return el;
+    }
+    const max = rows[0][metric] || 1;
     let shown = 0;
-    const more = button('Ещё', append);
+    const more = button('Ещё 10', append, 'stats-more');
     function append() {
       more.remove();
-      for (const group of rows.slice(shown, shown + (compact ? 5 : 25))) {
+      for (const group of rows.slice(shown, shown + (compact ? 5 : 10))) {
         const row = button(null, () => {
-          drill = group;
-          category = name;
+          drill = { ...group, category: name };
           navigate('history');
         }, 'stat-rank');
-        row.style.setProperty('--weight', Math.round(group[order] / max * 100) + '%');
-        row.append(node('small', '', ++shown), node('span', '', group.name),
-          node('em', '', order === 'ms' ? time(group.ms) : String(group[order])));
-        row.title = group.name + ' · ' + group.count + ' прослушиваний · ' + time(group.ms)
-          + ' · дослушано ' + percent(group.ends, group.items.length) + ' · пропуски ' + group.skips;
+        const value = metric === 'ms' ? time(group.ms) : String(group[metric]);
+        row.style.setProperty('--weight', Math.round(group[metric] / max * 100) + '%');
+        row.append(node('span', 'stat-index', ++shown), groupInfo(name, group), node('span', 'stat-number', value));
+        row.setAttribute('aria-label', shown + '. ' + group.name + ' · ' + value + '. Открыть историю');
         el.append(row);
       }
-      if (!compact && shown < rows.length) el.append(more);
+      if (!compact && shown < rows.length) {
+        more.textContent = 'Ещё ' + Math.min(10, rows.length - shown);
+        el.append(more);
+      }
     }
     append();
     return el;
   }
-  function selectOptions(el, choices, selected) {
-    el.replaceChildren(...Object.entries(choices).map(([id, name]) => new Option(name, id)));
-    el.value = selected;
-  }
+
   function topPage(plays) {
     const controls = node('div', 'stats-controls');
-    const type = node('select');
-    const sort = node('select');
-    type.setAttribute('aria-label', 'Группировка');
-    sort.setAttribute('aria-label', 'Сортировка');
-    selectOptions(type, Object.fromEntries(Object.keys(categories).map((s) => [s, s])), category);
-    selectOptions(sort, { ms: 'По времени', count: 'По прослушиваниям', ends: 'По дослушиваниям', skips: 'По пропускам', back: 'По возвратам назад' }, order);
-    type.onchange = () => { category = type.value; render(); };
-    sort.onchange = () => { order = sort.value; render(); };
+    const type = quadChoice.make('Группировка', namesOf(Object.keys(categories)), category);
+    const sort = quadChoice.make('Сортировка', sortNames, order, { glyph: 'sort' });
+    const list = node('div', 'stats-top');
+    const update = () => {
+      category = type.value;
+      order = sort.value;
+      list.replaceChildren(ranking(plays, category, false, order));
+    };
+    type.onchange = sort.onchange = update;
     controls.append(type, sort);
-    report.append(controls, ranking(plays, category));
+    report.append(controls, list);
+    update();
   }
-  function bars(title, labels, values) {
-    const sectionBox = section(title);
+  function bars(title, labels, values, show = true) {
+    const peak = Math.max(0, ...values);
+    const top = values.indexOf(peak);
+    const peakLabel = peak ? labels[top] + ' · ' + time(peak) : '';
+    const box = show ? section(title, peakLabel) : node('div', 'stats-series');
     const plot = node('div', 'stat-chart');
-    const peak = Math.max(1, ...values);
+    plot.setAttribute('role', 'img');
+    plot.setAttribute('aria-label', title + (peak ? '. Больше всего ' + peakLabel : ''));
     labels.forEach((text, i) => {
-      const bar = node('span');
-      bar.style.setProperty('--size', (100 * values[i] / peak) + '%');
+      const bar = node('span', !values[i] ? 'is-empty' : i === top ? 'is-peak' : '');
+      bar.style.setProperty('--size', (peak ? 100 * values[i] / peak : 0) + '%');
       bar.dataset.tip = text + ' · ' + time(values[i]);
-      bar.setAttribute('aria-label', bar.dataset.tip);
       plot.append(bar);
     });
     const base = node('div', 'chart-base');
-    const top = values.indexOf(peak);
-    base.append(node('span', '', labels[0]), node('span', '', top < 0 ? '' : 'Пик · ' + labels[top] + ' · ' + time(peak)), node('span', '', labels.at(-1)));
-    sectionBox.append(plot, base);
-    return sectionBox;
+    const short = labels.length === 7;
+    if (short) {
+      for (const label of labels) base.append(node('span', '', label));
+      base.classList.add('is-week');
+    } else {
+      base.append(node('span', '', labels[0]));
+      if (labels.length > 4) base.append(node('span', '', labels[Math.floor(labels.length / 2)]));
+      if (labels.length > 1) base.append(node('span', '', labels.at(-1)));
+    }
+    box.append(plot, base);
+    return box;
   }
   function timeline(items) {
     const [start, end] = data.range;
@@ -212,30 +352,38 @@
     const unique = new Set(listened.map((p) => keyOf(p.track)));
     const days = new Set(plays.map((p) => dateId(p.at)));
     const artists = ranks(plays, 'Артисты');
-    report.append(tiles([
-      ['Время музыки', time(total), change == null ? 'За период' : (change > 0 ? '+' : '') + change + '% к прошлому периоду'],
-      ['Прослушивания', listened.length, unique.size + ' разных треков'],
+    const main = tiles([
+      ['Время', time(total)],
+      ['Прослушивания', listened.length, 'От 30 секунд или половины короткого трека'],
       ['Артисты', artists.length, artists[0]?.name],
-      ['Дней с музыкой', days.size, time(total / days.size) + ' в активный день'],
+      ['Дни с музыкой', days.size, time(total / days.size) + ' в день'],
+    ]);
+    if (change !== null) {
+      const delta = node('small', 'stat-delta', (change > 0 ? '+' : '') + change + '%');
+      delta.dataset.tip = 'К прошлому периоду';
+      main.firstChild.firstChild.append(delta);
+    }
+    const grid = node('div', 'stats-pair');
+    grid.append(ranking(plays, 'Треки', true), ranking(plays, 'Артисты', true, 'ms', artists),
+      ranking(plays, 'Сервисы', true), ranking(plays, 'Жанры', true));
+    report.append(main, timeline(plays), grid);
+    const details = [
+      ['Разные треки', unique.size],
+      ['Повторы', Math.max(0, listened.length - unique.size)],
       ['Дослушано', percent(plays.filter(completed).length, plays.length), 'Не менее 80% трека'],
-      ['Повторы', Math.max(0, listened.length - unique.size), 'Внутри периода'],
-    ]), timeline(plays));
+    ];
     if (previous.length) {
       const before = new Set(previous.filter(heard).map((p) => keyOf(p.track)));
       const oldArtists = new Set(ranks(previous.filter(heard), 'Артисты').map((r) => normalize(r.name)));
       const returning = listened.filter((p) => before.has(keyOf(p.track)));
       const firstArtists = ranks(listened, 'Артисты').filter((r) => !oldArtists.has(normalize(r.name)));
-      const comparison = section('Что изменилось', 'Сравнение с предыдущим периодом.');
-      comparison.append(tiles([
+      details.push(
         ['Новые треки', [...unique].filter((key) => !before.has(key)).length, 'Не звучали в прошлом периоде'],
         ['Новые артисты', firstArtists.length, firstArtists[0]?.name],
         ['Знакомые треки', percent(sum(returning, 'ms'), sum(listened, 'ms')), 'Доля времени прослушивания'],
-      ]));
-      report.append(comparison);
+      );
     }
-    const grid = node('div', 'stats-pair');
-    for (const name of ['Треки', 'Артисты', 'Жанры', 'Сервисы']) grid.append(ranking(plays, name, true));
-    report.append(grid, node('p', 'stats-note', 'Прослушивание — от 30 секунд или половины короткого трека. Время учитывает и короткие включения. Нажми на строку топа для подробностей.'));
+    report.append(fold('Подробнее о прослушиваниях', tiles(details, true)));
   }
 
   function patterns(plays, actions) {
@@ -257,12 +405,14 @@
         record = Math.max(record, streak);
         days.add(date);
       }
-      for (const [hour, value] of Object.entries(p.hours || {})) {
+      const distribution = Object.keys(p.hours ?? {}).length ? p.hours : { [new Date(p.at).getHours()]: p.ms };
+      for (const [hour, value] of Object.entries(distribution)) {
+        if (!(hour in hours)) continue;
         matrix[row][hour] += value;
         hours[hour] += value;
       }
       p.bins?.forEach((value, i) => { segments[i] += value; });
-      if (p.at - last > 30 * 60000) {
+      if (!sessions || p.at - last > 30 * 60000) {
         sessions++;
         active = 0;
       }
@@ -272,120 +422,187 @@
     }
     const count = (type) => actions.filter((a) => a.type === type).length;
     const wave = plays.filter((p) => p.origin === 'wave');
-    const heat = section('Когда играет музыка', 'По местному времени. Чем ярче, тем дольше играла музыка.');
+    const heat = section('Активность', 'По местному времени');
     const table = node('div', 'stat-heat');
     const max = Math.max(...matrix.flat(), 1);
     table.append(node('span'));
-    hours.forEach((_value, h) => table.append(node('span', '', h % 4 === 0 ? h : '')));
+    hours.forEach((_value, h) => {
+      const hour = node('span', 'heat-hour', h % 4 === 0 ? hourName(h) : '');
+      table.append(hour);
+    });
     matrix.forEach((row, i) => {
       table.append(node('span', '', weekdays[i]));
       row.forEach((value, h) => {
         const cell = node('i');
-        cell.style.opacity = String(0.06 + 0.94 * (value / max) ** 0.65);
+        cell.style.setProperty('--intensity', String(0.055 + 0.9 * (value / max) ** 0.65));
         cell.dataset.tip = weekdays[i] + ' · ' + hourName(h) + ' · ' + time(value);
         cell.setAttribute('aria-label', cell.dataset.tip);
         table.append(cell);
       });
     });
     heat.append(table);
-    report.append(heat, tiles([
-      ['Серия дней', record, 'Максимум подряд'],
-      ['Сеансы', sessions, 'Перерыв от 30 мин'],
-      ['Самый долгий', time(longest), 'Без учёта пауз'],
-      ['В среднем за сеанс', time(sum(plays, 'ms') / sessions)],
-      ['Доля волны', percent(sum(wave, 'ms'), sum(plays, 'ms')), time(sum(wave, 'ms'))],
-      ['Дослушано в волне', percent(wave.filter(completed).length, wave.length), wave.length + ' включений'],
-    ]));
-    report.append(bars('По дням недели', weekdays, matrix.map((row) => row.reduce((a, b) => a + b, 0))),
-      bars('По часам', hours.map((_value, h) => hourName(h)), hours),
-      bars('Какие части треков звучат дольше', segments.map((_v, i) => (10 * i) + '–' + (10 * i + 10) + '%'), segments));
+    const total = sum(plays, 'ms');
+    const peak = Math.max(...hours);
+    report.append(tiles([
+      ['Серия', record + ' ' + quadPlayer.plural(record, 'день', 'дня', 'дней'), 'Максимум дней подряд'],
+      ['Сеансы', sessions, 'Перерыв от 30 минут начинает новый сеанс'],
+      ['За сеанс', time(total / sessions), 'Среднее время без пауз'],
+      ['Любимый час', peak ? hourName(hours.indexOf(peak)) : '—', time(peak)],
+    ]), heat);
+
+    const groups = {
+      hours: ['По часам', hours.map((_value, h) => hourName(h)), hours],
+      week: ['Дни недели', weekdays, matrix.map((row) => row.reduce((a, b) => a + b, 0))],
+      parts: ['Участки треков', segments.map((_v, i) => (10 * i) + '–' + (10 * i + 10) + '%'), segments],
+    };
+    const chart = node('section', 'stats-section');
+    const head = node('div', 'stats-heading');
+    const choose = quadChoice.make('График', Object.fromEntries(Object.entries(groups).map(([id, [label]]) => [id, label])), patternChart);
+    const high = node('span', 'stats-caption');
+    const content = node('div');
+    head.append(choose, high);
+    chart.append(head, content);
+    choose.onchange = () => {
+      patternChart = choose.value;
+      const [title, labels, values] = groups[patternChart];
+      const best = Math.max(...values);
+      high.textContent = best ? labels[values.indexOf(best)] + ' · ' + time(best) : '';
+      content.replaceChildren(bars(title, labels, values, false));
+    };
+    choose.onchange();
+    report.append(chart);
+
     const skipped = plays.filter((p) => p.skipped);
     const early = skipped.filter((p) => p.ms < 10000);
     const partial = plays.reduce((result, p) => result + Math.max(0, p.ms - (p.covered ?? p.ms)), 0);
     const counts = [
+      ['Долгий сеанс', time(longest), 'Самый долгий сеанс без пауз'],
       ['До пропуска', skipped.length ? time(sum(skipped, 'ms') / skipped.length) : '—', 'В среднем'],
-      ['Быстрые пропуски', early.length, 'До 10 секунд'],
-      ['Повторные фрагменты', time(partial), 'Внутри одного включения'],
-      ['Из избранного', time(sum(plays.filter((p) => p.wasLiked), 'ms')), 'Лайк до включения'],
-      ['С диска', time(sum(plays.filter((p) => p.local), 'ms')), 'Локальные и скачанные'],
+      ['Сразу пропущено', early.length, 'До 10 секунд'],
+      ['Повтор фрагментов', time(partial)],
+      ['Из избранного', time(sum(plays.filter((p) => p.wasLiked), 'ms'))],
+      ['С диска', time(sum(plays.filter((p) => p.local), 'ms'))],
       ['Отрывки', time(sum(plays.filter((p) => p.preview), 'ms'))],
+      ['Моя волна', percent(sum(wave, 'ms'), total), time(sum(wave, 'ms'))],
+      ['Дослушано в волне', percent(wave.filter(completed).length, wave.length)],
     ];
     if (sum(plays, 'voiceMs') && $('karaoke-toggle').getAttribute('aria-checked') === 'true') {
       counts.push(['Quad Voice (beta)', time(sum(plays, 'voiceMs'))]);
     }
-    report.append(tiles(counts));
-    const signals = section('Действия', 'Паузы и перемотки учитываются во время прослушивания. Пропуски включают короткие переключения.');
-    signals.append(tiles([
+    const signals = tiles([
       ['Пропуски', sum(plays, 'skipped'), percent(sum(plays, 'skipped'), plays.length) + ' включений'],
-      ['Паузы', sum(plays, 'pauses')], ['Промотки вперёд', sum(plays, 'forward')],
-      ['Возвраты назад', sum(plays, 'back')], ['Лайки', count('like')], ['Снятые лайки', count('unlike')],
+      ['Паузы', sum(plays, 'pauses')], ['Вперёд', sum(plays, 'forward')],
+      ['Назад', sum(plays, 'back')], ['Лайки', count('like')], ['Снятые лайки', count('unlike')],
       ['Скрыто', count('dislike')], ['В плейлист', count('add')], ['В очередь', count('next')],
-    ]));
-    report.append(signals, ranking(plays, 'Запуск'), ranking(plays, 'Десятилетия'), ranking(plays, 'Версии'));
+    ], true);
+    const breakdown = node('div', 'stats-breakdown');
+    const group = quadChoice.make('Группировка', { 'Запуск': 'Откуда включали', 'Десятилетия': 'Десятилетия', 'Версии': 'Версии треков' }, patternGroup);
+    const list = node('div');
+    group.onchange = () => {
+      patternGroup = group.value;
+      list.replaceChildren(ranking(plays, patternGroup));
+    };
+    group.onchange();
+    breakdown.append(group, list);
+    report.append(fold('Прослушивания', tiles(counts, true)), fold('Действия', signals), fold('Разбивка по трекам', breakdown));
+  }
+
+  function historyItem(item, index, tracks) {
+    const { track } = item;
+    const row = node('details', 'log-row');
+    const head = node('summary');
+    const cover = thumbnail(track.cover || track.coverMedium);
+    const service = serviceMark(track.provider);
+    service.dataset.tip = track.providerName || names[track.provider] || track.provider;
+    const date = node('span', 'log-date');
+    date.append(node('span', '', shortDate(item.at)), node('span', '', clock(item.at)));
+    const played = node('span', 'log-duration', time(item.ms));
+    played.style.setProperty('--weight', percent(ratio(item), 1));
+    played.dataset.tip = 'Прослушано ' + percent(ratio(item), 1);
+    const arrow = quadChoice.icon('down');
+    head.append(cover, trackInfo(track.title, track.artists), service, date, played, arrow);
+    const detail = node('div', 'log-info');
+    const info = node('dl', 'log-data');
+    const field = (label, text) => {
+      if (text == null || text === '') return;
+      const pair = node('div');
+      pair.append(node('dt', '', label), node('dd', '', text));
+      info.append(pair);
+    };
+    field('Источник', [origins[item.origin], modes[item.mode]].filter(Boolean).join(' · '));
+    field('Альбом', [track.album, track.year].filter(Boolean).join(' · '));
+    field('Запись', [track.genre, track.format || item.quality, item.preview ? 'Отрывок' : null].filter(Boolean).join(' · '));
+    field('Прослушано', [percent(ratio(item), 1), item.skipped ? 'Пропуск' : completed(item) ? 'До конца' : '',
+      item.exit != null ? 'Остановка на ' + percent(item.exit, 1) : ''].filter(Boolean).join(' · '));
+    field('Действия', [item.pauses && 'Пауз ' + item.pauses, item.back && 'Назад ' + item.back,
+      item.forward && 'Вперёд ' + item.forward, item.liked && 'Лайк', item.added && 'В плейлисте'].filter(Boolean).join(' · '));
+    field('Подбор', track.why);
+    const commands = node('div', 'log-buttons');
+    commands.append(
+      button('Слушать', () => quadPlayer.play(tracks, index, 'stats')),
+      button('Следующим', () => quadPlayer.addNext(track)),
+      button('Волна по треку', () => quadWave.startFrom(track)),
+    );
+    detail.append(info, commands);
+    row.append(head, detail);
+    return row;
   }
 
   function history(plays) {
     const all = drill?.items ?? plays;
     if (drill) {
-      const head = section(drill.name);
-      head.append(tiles([['Слушал', time(drill.ms)], ['Прослушивания', drill.count],
+      const header = node('section', 'stats-drill');
+      const back = button('Вся история', () => { drill = null; navigate('history'); }, 'stats-more-link');
+      back.prepend(quadChoice.icon('back'));
+      header.append(back, groupInfo(drill.category, drill), tiles([
+        ['Время', time(drill.ms)], ['Прослушивания', drill.count],
         ['Дослушано', percent(drill.ends, all.length)], ['Пропуски', drill.skips],
-        ['Впервые за период', shortDate(all[0].at)], ['Последний раз', shortDate(all.at(-1).at)]]));
-      head.append(button('Вся история', () => { drill = null; render(); }));
-      report.append(head);
+        ['Первый раз', shortDate(all[0].at)], ['Последний раз', shortDate(all.at(-1).at)],
+      ], true));
+      report.append(header);
     }
     const controls = node('div', 'stats-controls');
-    const find = node('input', 'text-field');
+    const search = node('div', 'log-search');
+    const find = node('input');
     find.type = 'search';
     find.placeholder = 'Трек, артист или альбом';
     find.value = historyQuery;
     find.setAttribute('aria-label', 'Поиск по истории');
-    const mode = node('select');
-    mode.setAttribute('aria-label', 'Фильтр истории');
-    selectOptions(mode, { all: 'Все записи', ends: 'Дослушано', skips: 'Пропущено', back: 'Возвращался', likes: 'Лайкнул', added: 'Добавил в плейлист' }, historyMode);
-    controls.append(find, mode);
+    const clearSearch = button('×', () => { find.value = ''; update(); find.focus(); }, 'stats-icon');
+    clearSearch.setAttribute('aria-label', 'Очистить поиск');
+    search.append(quadChoice.icon('search'), find, clearSearch);
+    const mode = quadChoice.make('Фильтр истории', {
+      all: 'Все записи', ends: 'Дослушано', skips: 'Пропущено', back: 'Возвраты', likes: 'Лайки', added: 'В плейлисте',
+    }, historyMode);
+    controls.append(search, mode);
     const list = node('div', 'stats-log');
-    const results = node('p', 'stats-note');
-    const more = button('Ещё', append);
+    const results = node('p', 'stats-caption log-results');
+    const more = button('Ещё 10', append, 'stats-more');
     report.append(controls, results, list);
     let shown;
     let matches;
     let tracks;
     function append() {
       more.remove();
-      for (const p of matches.slice(shown, shown + 45)) {
-        const index = shown++;
-        const row = node('details', 'log-row');
-        const head = node('summary');
-        const title = node('span', 'log-title');
-        title.append(node('span', '', p.track.title), node('small', '', p.track.artists + ' · ' + (p.track.providerName || p.track.provider)));
-        head.append(node('span', '', shortDate(p.at) + ' · ' + clock(p.at)), title,
-          node('span', '', time(p.ms)), node('span', '', percent(ratio(p), 1)));
-        const detail = node('div', 'log-info');
-        const parts = [origins[p.origin], modes[p.mode], p.track.album, p.track.genre, p.track.year, p.track.format || p.quality,
-          p.preview ? 'Отрывок' : null, p.exit != null ? 'Остановка на ' + percent(p.exit, 1) : null,
-          p.skipped ? 'Пропуск' : completed(p) ? 'Дослушано' : null,
-          p.pauses ? 'Пауз ' + p.pauses : null, p.back ? 'Назад ' + p.back : null,
-          p.forward ? 'Вперёд ' + p.forward : null, p.track.why, p.liked ? 'Лайк' : '', p.added ? 'В плейлисте' : ''];
-        detail.append(node('p', 'stats-note', parts.filter(Boolean).join(' · ')),
-          button('Слушать', () => quadPlayer.play(tracks, index, 'stats')),
-          button('Следующим', () => quadPlayer.addNext(p.track)),
-          button('Волна по треку', () => quadWave.startFrom(p.track)));
-        row.append(head, detail);
-        list.append(row);
+      for (const p of matches.slice(shown, shown + 10)) list.append(historyItem(p, shown++, tracks));
+      if (shown < matches.length) {
+        more.textContent = 'Ещё ' + Math.min(10, matches.length - shown);
+        list.append(more);
       }
-      if (shown < matches.length) list.append(more);
     }
     function update() {
       historyQuery = find.value;
       historyMode = mode.value;
-      const q = find.value.trim().toLowerCase();
+      clearSearch.hidden = !historyQuery;
+      const q = normalize(historyQuery);
       matches = all.filter((p) => {
-        if (q && ![p.track.title, p.track.artists, p.track.album].join(' ').toLowerCase().includes(q)) return false;
-        return { all: true, ends: completed(p), skips: p.skipped, back: p.back > 0, likes: p.liked, added: p.added }[mode.value];
+        if (q && !normalize([p.track.title, p.track.artists, p.track.album].join(' ')).includes(q)) return false;
+        return { all: true, ends: completed(p), skips: p.skipped, back: p.back > 0, likes: p.liked, added: p.added }[historyMode];
       }).reverse();
       tracks = matches.map((p) => p.track);
-      results.textContent = matches.length ? 'Записей · ' + matches.length + '   /   ' + time(sum(matches, 'ms')) : 'Ничего не нашлось';
+      results.textContent = matches.length
+        ? matches.length + ' ' + quadPlayer.plural(matches.length, 'запись', 'записи', 'записей') + ' · ' + time(sum(matches, 'ms'))
+        : 'Ничего не найдено';
       shown = 0;
       list.replaceChildren();
       append();
@@ -396,6 +613,7 @@
   }
 
   function render() {
+    quadChoice.close();
     report.replaceChildren();
     for (const tab of $('stats-tabs').children) {
       tab.classList.toggle('is-active', page === tab.dataset.tab);
@@ -405,10 +623,16 @@
     const matches = (item) => (!source.value || (item.track?.provider ?? item.key?.split(':')[0]) === source.value)
       && (!origin.value || origin.value === item.origin);
     const plays = data.plays.filter(matches);
-    if (!quadListening.enabled()) report.append(node('p', 'stats-note', 'Запись истории отключена в настройках.'));
+    if (!quadListening.enabled()) report.append(node('p', 'stats-note', 'Запись истории отключена'));
     if (!plays.length) {
-      const empty = section('Здесь пока тихо', data.plays.length ? 'Попробуй другой фильтр.' : 'За этот период пока нет прослушиваний. Статистика появится после включения музыки.');
-      empty.append(button('В медиатеку', () => document.querySelector('[data-view="library"].nav-item').click()));
+      const empty = node('div', 'stats-empty');
+      empty.append(node('p', '', data.plays.length ? 'Ничего не найдено' : 'Пока нет прослушиваний'));
+      if (data.plays.length) {
+        empty.append(button('Сбросить фильтры', () => {
+          for (const control of [source, origin]) { control.value = ''; control.paintChoice(); }
+          render();
+        }));
+      } else empty.append(button('В медиатеку', () => document.querySelector('[data-view="library"].nav-item').click()));
       report.append(empty);
       return;
     }
@@ -450,10 +674,11 @@
     render();
   }
 
-  selectOptions(source, { '': 'Все сервисы', ...names }, '');
-  selectOptions(origin, { '': 'Все разделы', ...origins }, '');
+  quadChoice.make('Период', { month: 'Месяц', week: '7 дней', days: '30 дней', year: 'Год', all: 'Всё время' }, 'month', { button: period });
+  quadChoice.make('Сервис', { '': 'Все сервисы', ...names }, '', { button: source, services: true });
+  quadChoice.make('Раздел', { '': 'Все разделы', ...origins }, '', { button: origin });
   $('stats-tabs').onclick = (event) => {
-    if (event.target.dataset.tab) navigate(event.target.dataset.tab);
+    if (event.target.dataset.tab) { drill = null; navigate(event.target.dataset.tab); }
   };
   period.onchange = () => { cursor = 0; load(); };
   source.onchange = origin.onchange = () => { drill = null; render(); };

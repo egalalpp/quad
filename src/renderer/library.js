@@ -19,6 +19,8 @@
 
   let request = 0;
   let stale = true;
+  let synced = 0;
+  let refreshing = false;
   let activeId = null;
   let shown = [];
   const folded = new Set(JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]'));
@@ -37,10 +39,11 @@
     trackList.extras.querySelector('.is-active')?.classList.remove('is-active');
     link.classList.add('is-active');
     activeId = linkKey(collection);
-    const { count = 0 } = collection;
+    const { count } = collection;
+    const size = count == null ? '' : count + ' ' + quadPlayer.plural(count, 'трек', 'трека', 'треков');
     trackList.open({
       ...collection,
-      subtitle: collection.subtitle ?? [collection.providerName, count + ' ' + quadPlayer.plural(count, 'трек', 'трека', 'треков')].filter(Boolean).join(' · '),
+      subtitle: collection.subtitle ?? [collection.providerName, size].filter(Boolean).join(' · '),
       emptyText: collection.provider === 'downloads' ? 'Скачанных треков пока нет' : 'Здесь пока пусто',
     });
   }
@@ -154,6 +157,7 @@
       page.hidden = false;
       view.classList.remove('view-center');
       shown = collections;
+      synced = Date.now();
       activeId = null;
       renderLinks();
       firstLink()?.click();
@@ -165,8 +169,10 @@
     }
   }
 
+  // Лайки из приложения Яндекса меняются без событий в Quad.
   navItem.addEventListener('click', () => {
     if (stale) load();
+    else if (!refreshing && !page.hidden && Date.now() - synced > 30000) refreshLinks();
   });
 
   function reloadOnAccounts() {
@@ -181,8 +187,18 @@
       return;
     }
 
-    shown = await music.library();
-    renderLinks();
+    const current = ++request;
+    refreshing = true;
+    try {
+      const collections = await music.library();
+      if (current !== request) return;
+      shown = collections;
+      synced = Date.now();
+      renderLinks();
+      if (!shown.some((item) => linkKey(item) === activeId)) firstLink()?.click();
+    } catch {
+      if (current === request) stale = true;
+    } finally { refreshing = false; }
   }
 
   document.addEventListener('quad:accounts', reloadOnAccounts);

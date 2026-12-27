@@ -2,6 +2,7 @@ const { BrowserWindow, session } = require('electron');
 const crypto = require('node:crypto');
 const { parseSyncedLyrics } = require('../lyrics');
 const tokens = require('../token-store');
+const { collections, coverUrl, playlistTrackIds } = require('./yandex-library');
 
 // Официального API нет: адреса, client_id и соль взяты из github.com/MarshalX/yandex-music-api.
 const API_URL = 'https://api.music.yandex.net';
@@ -58,8 +59,8 @@ async function request(url, { headers, ...options } = {}) {
   return response;
 }
 
-async function getResult(path) {
-  const response = await request(`${API_URL}${path}`);
+async function getResult(path, options) {
+  const response = await request(API_URL + path, options);
   return (await response.json()).result;
 }
 
@@ -84,10 +85,6 @@ async function status() {
   }
 }
 
-function coverUrl(uri, size) {
-  return uri ? `https://${uri.replace('%%', size)}` : null;
-}
-
 function lyricsKind(info) {
   if (info?.hasAvailableSyncLyrics) return 'sync';
   return info?.hasAvailableTextLyrics ? 'text' : null;
@@ -95,6 +92,7 @@ function lyricsKind(info) {
 
 function toTrack(track) {
   const album = track.albums?.[0];
+  const art = track.coverUri ?? album?.coverUri ?? track.ogImage;
   const label = album?.labels?.[0];
   const place = album?.trackPosition;
   return {
@@ -103,11 +101,13 @@ function toTrack(track) {
     id: String(track.id),
     title: track.version ? `${track.title} (${track.version})` : track.title,
     artists: track.artists.map((artist) => artist.name).join(', '),
-    artistList: track.artists.map((artist) => ({ id: String(artist.id), name: artist.name })),
+    artistList: track.artists.map((artist) => ({
+      id: String(artist.id), name: artist.name, cover: coverUrl(artist.cover?.uri ?? artist.ogImage, COVER_SIZE),
+    })),
     durationMs: track.durationMs,
-    cover: coverUrl(track.coverUri, COVER_SIZE),
-    coverMedium: coverUrl(track.coverUri, MEDIUM_COVER_SIZE),
-    coverLarge: coverUrl(track.coverUri, LARGE_COVER_SIZE),
+    cover: coverUrl(art, COVER_SIZE),
+    coverMedium: coverUrl(art, MEDIUM_COVER_SIZE),
+    coverLarge: coverUrl(art, LARGE_COVER_SIZE),
     album: album?.title ?? null,
     albumId: album ? String(album.id) : null,
     albumArtists: album?.artists?.map((artist) => artist.name).join(', ') || null,
@@ -181,6 +181,15 @@ async function artist(artistId) {
   };
 }
 
+async function artistCovers(ids) {
+  const artists = await getResult('/artists', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(ids.map((key) => ['artist-ids', key])),
+  });
+  return Object.fromEntries(artists.map((a) => [a.id, coverUrl(a.cover?.uri ?? a.ogImage, COVER_SIZE)]));
+}
+
 // Популярное у артиста и его соседи: сырьё для волны.
 async function artistNeighbours(artistId) {
   const result = await getResult(`/artists/${encodeURIComponent(artistId)}/brief-info`);
@@ -229,82 +238,22 @@ function fetchLikes() {
   return likesRequest;
 }
 
-const newestFirst = (a, b) => new Date(b.timestamp) - new Date(a.timestamp);
-
-// Добавленный альбом. Сборники исполнителей Яндекс помечает типом compilation.
-function toLikedAlbum({ album }) {
-  const collectionId = `album:${album.id}`;
-  return {
-    provider: id,
-    id: collectionId,
-    collectionId,
-    kind: 'album',
-    group: album.type === 'compilation' ? 'collections' : 'albums',
-    title: album.title,
-    count: album.trackCount,
-    cover: coverUrl(album.coverUri, MEDIUM_COVER_SIZE),
-  };
-}
-
-// Чужой плейлист, добавленный себе: в приложении Яндекса это и есть подборки.
-function toLikedPlaylist({ playlist }) {
-  const collectionId = `playlist:${playlist.uid}:${playlist.kind}`;
-  return {
-    provider: id,
-    id: collectionId,
-    collectionId,
-    kind: 'playlist',
-    group: 'collections',
-    title: playlist.title,
-    count: playlist.trackCount,
-    cover: coverUrl(playlist.cover?.uri ?? playlist.ogImage, MEDIUM_COVER_SIZE),
-  };
-}
-
-// Если один из списков не загрузился, остальная медиатека всё равно открывается.
-async function likedCollections(user) {
-  const [albums, playlists] = await Promise.allSettled([
-    getResult(`/users/${user}/likes/albums?rich=true`),
-    getResult(`/users/${user}/likes/playlists`),
-  ]);
-  return [
-    ...(albums.status === 'fulfilled' ? albums.value : [])
-      .filter((item) => item.album?.available !== false && item.album)
-      .sort(newestFirst)
-      .map(toLikedAlbum),
-    ...(playlists.status === 'fulfilled' ? playlists.value : [])
-      .filter((item) => item.playlist)
-      .sort(newestFirst)
-      .map(toLikedPlaylist),
-  ];
-}
-
+let loadingLibrary = null;
 async function library() {
   const user = await uid();
-  const [likes, playlists, added] = await Promise.all([
-    fetchLikes(),
-    getResult(`/users/${user}/playlists/list`),
-    likedCollections(user),
-  ]);
-
-  return [
-    {
-      provider: id,
-      id: 'liked',
-      title: 'Мне нравится',
-      count: likes.library.tracks.length,
-      cover: null,
-    },
-    ...playlists.map((playlist) => ({
-      provider: id,
-      id: String(playlist.kind),
-      group: 'playlists',
-      title: playlist.title,
-      count: playlist.trackCount,
-      cover: coverUrl(playlist.cover?.uri ?? playlist.ogImage, MEDIUM_COVER_SIZE),
-    })),
-    ...added,
-  ];
+  if (loadingLibrary?.user === user) return loadingLibrary.promise;
+  const promise = Promise.all([fetchLikes().catch(() => null), collections(user, getResult)])
+    .then(([likes, lists]) => [
+      {
+        provider: id, id: 'liked', title: 'Мне нравится',
+        count: likes?.library?.tracks?.length ?? 0, cover: null,
+      },
+      ...lists,
+    ]).finally(() => {
+      if (loadingLibrary?.promise === promise) loadingLibrary = null;
+    });
+  loadingLibrary = { user, promise };
+  return promise;
 }
 
 async function collectionTrackIds(collectionId) {
@@ -317,11 +266,7 @@ async function collectionTrackIds(collectionId) {
     const { volumes } = await getResult(`/albums/${encodeURIComponent(entityId)}/with-tracks`);
     return volumes.flat().map((track) => String(track.id));
   }
-  if (kind === 'playlist') {
-    const [, owner, playlistKind] = collectionId.split(':');
-    const playlist = await getResult(`/users/${encodeURIComponent(owner)}/playlists/${encodeURIComponent(playlistKind)}`);
-    return playlist.tracks.map((item) => String(item.id));
-  }
+  if (kind === 'playlist') return playlistTrackIds(collectionId.slice('playlist:'.length), getResult);
 
   if (collectionId === 'liked') {
     const { library: likes } = await fetchLikes();
@@ -462,6 +407,7 @@ function login(parent) {
 async function logout() {
   await tokens.remove(id);
   accountUid = null;
+  loadingLibrary = null;
   likedTrackIds = null;
   openCollection = { id: null, trackIds: [] };
   await session.fromPartition(LOGIN_PARTITION).clearStorageData();
@@ -475,6 +421,7 @@ module.exports = {
   status,
   search,
   artist,
+  artistCovers,
   artistNeighbours,
   similarTracks,
   likedIds,

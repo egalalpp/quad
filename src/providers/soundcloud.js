@@ -139,6 +139,21 @@ async function artist(artistId) {
   };
 }
 
+async function artistCovers(ids) {
+  // В новых прослушиваниях аватар уже есть. Для старых достаточно данных пользователя.
+  const result = {};
+  const pending = [...ids];
+  async function load() {
+    while (pending.length) {
+      const key = pending.shift();
+      const user = await getJson('/users/' + encodeURIComponent(key)).catch(() => null);
+      if (user) result[key] = toArtist(user).cover;
+    }
+  }
+  await Promise.all([load(), load()]);
+  return result;
+}
+
 // Популярное у артиста и его соседи: сырьё для волны.
 async function artistNeighbours(artistId) {
   const key = encodeURIComponent(artistId);
@@ -365,6 +380,7 @@ module.exports = {
   status,
   search,
   artist,
+  artistCovers,
   artistNeighbours,
   similarTracks,
   discover,

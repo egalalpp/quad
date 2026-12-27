@@ -21,7 +21,10 @@ function toTrack(track) {
     id: String(track.id),
     title: track.title,
     artists: artist,
-    artistList: [{ id: String(track.user?.id ?? track.user_id), name: artist }],
+    artistList: [{
+      id: String(track.user?.id ?? track.user_id), name: artist,
+      cover: track.user?.avatar_url ? coverUrl({ avatar_url: track.user.avatar_url }, 't200x200') : null,
+    }],
     durationMs: track.full_duration ?? track.duration,
     cover: coverUrl(track, 't200x200'),
     coverMedium: coverUrl(track, 't300x300'),
