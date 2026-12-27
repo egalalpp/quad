@@ -1,0 +1,58 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Package Windows x64
+        run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: release/Quad-Setup-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: installer
+      - name: Attach the installer to a new draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(installer/Quad-Setup-*.exe)
+          [[ ${#files[@]} == 1 && -s "${files[0]}" ]]
+          [[ ${files[0]} =~ ^installer/Quad-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.exe$ ]]
+          version="${BASH_REMATCH[1]}"
+          sha256sum "${files[0]}"
+          gh release create "v$version" "${files[0]}" --draft --target "$GITHUB_SHA" --title "Quad $version" --notes "Quad $version"

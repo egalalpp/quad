@@ -8,7 +8,7 @@
   function render() {
     const current = quadPlayer.currentTrack();
     playerButtons.forEach((button) => {
-      button.hidden = !current;
+      button.hidden = !current || current.canLike === false;
       if (!current) return;
       const isLiked = liked.has(keyOf(current));
       button.classList.toggle('is-liked', isLiked);
@@ -23,6 +23,7 @@
   }
 
   async function toggle(track) {
+    if (track.canLike === false) return;
     const key = keyOf(track);
     const next = !liked.has(key);
     if (next) liked.add(key);
@@ -31,8 +32,10 @@
 
     try {
       await music.setLiked(track.provider, track.id, next);
+      quadListening.action(next ? 'like' : 'unlike', track);
+      if (!next && quadListening.enabled()) music.waveEvent(track, 'unlike');
       if (next) {
-        music.waveEvent(track, 'like');
+        if (quadListening.enabled()) music.waveEvent(track, 'like');
         document.dispatchEvent(new CustomEvent('quad:liked', { detail: track }));
       }
       document.dispatchEvent(new CustomEvent('quad:library-changed'));

@@ -18,9 +18,9 @@ async function load() {
 
 const save = (playlists) => fs.writeFile(file(), JSON.stringify(playlists));
 
-async function create(title) {
+async function create(title, tracks = []) {
   const playlists = await load();
-  const playlist = { id: crypto.randomUUID(), title, tracks: [] };
+  const playlist = { id: crypto.randomUUID(), title, tracks };
   await save([...playlists, playlist]);
   return playlist;
 }

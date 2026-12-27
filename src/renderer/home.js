@@ -93,7 +93,7 @@
       caption.classList.add('is-visible');
     });
     tile.addEventListener('pointerleave', () => caption.classList.remove('is-visible'));
-    tile.addEventListener('click', () => quadPlayer.play(pool, Number(tile.dataset.index)));
+    tile.addEventListener('click', () => quadPlayer.play(pool, Number(tile.dataset.index), 'wall'));
     return tile;
   }
 
@@ -201,14 +201,15 @@
       return;
     }
 
-    const name = quadPlayer.connectedAccount()?.account;
+    const connected = quadPlayer.connectedAccount();
+    const name = ['files', 'youtube'].includes(connected?.id) ? null : connected?.account;
     title.textContent = name ? `${greeting()}, ${name}` : greeting();
 
     try {
       const [collections, tracks] = await Promise.all([music.library(), music.random(FIRST_BATCH)]);
       if (current !== request) return;
 
-      const liked = collections.filter((collection) => collection.id === 'liked')
+      const liked = collections.filter((collection) => collection.id === (collection.provider === 'files' ? 'all' : 'liked'))
         .reduce((total, collection) => total + collection.count, 0);
       const inGroup = (name) => collections.filter((collection) => collection.group === name).length;
       const albums = inGroup('albums');
@@ -224,6 +225,10 @@
       secondButton.dataset.target = 'library';
       mixButton.hidden = liked === 0;
       if (pool.length > 0) renderWall();
+      else {
+        rows = [];
+        wall.replaceChildren();
+      }
     } catch {
       if (current === request) stats.textContent = 'Не удалось загрузить медиатеку';
     }

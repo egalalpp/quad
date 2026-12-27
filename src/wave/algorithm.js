@@ -9,11 +9,12 @@
 // 4. Партия собирается жадно: без одного артиста подряд, без потока из одного альбома и жанра.
 //    Доли лайков, знакомого и совсем нового задаёт режим, а сервисы внутри доли идут по очереди.
 
+const taste = require('./taste');
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 
 const EVENT_HALF_LIFE = 14 * DAY;
-const EVENT_WEIGHTS = { like: 3, finish: 1.2, skip: -1.6 };
+const EVENT_WEIGHTS = { like: 3, finish: 1.2, skip: -1.6, add: 2.4, unlike: -1 };
 const LIKE_WEIGHT = 1;
 const LIKE_RANK_DECAY = 0.99;
 const GENRE_SHARE = 0.4;
@@ -94,7 +95,7 @@ function timeOfDayFactor(at, now) {
 
 function eventWeight(event, now) {
   const age = Math.max(0, now - event.at);
-  let weight = EVENT_WEIGHTS[event.type] * 0.5 ** (age / EVENT_HALF_LIFE);
+  let weight = (EVENT_WEIGHTS[event.type] ?? taste.value(event)) * 0.5 ** (age / EVENT_HALF_LIFE);
   if (event.type === 'skip' && event.heard !== undefined) {
     weight *= 1 + EARLY_SKIP_BONUS * Math.max(0, 1 - event.heard / SKIP_SHARE);
   }
@@ -143,6 +144,7 @@ function historyOf(events) {
   const lastPlayed = new Map();
   const skips = new Map();
   events.forEach((event) => {
+    if (['add', 'like', 'unlike'].includes(event.type)) return;
     lastPlayed.set(event.key, Math.max(lastPlayed.get(event.key) ?? 0, event.at));
     if (event.type === 'skip') addWeight(skips, event.key, 1);
   });
@@ -151,12 +153,14 @@ function historyOf(events) {
 
 function dislikesOf(dislikes) {
   const tracks = new Set();
+  const titles = new Set();
   const artists = new Map();
   dislikes.forEach((dislike) => {
     tracks.add(dislike.key);
+    if (dislike.titleKey) titles.add(dislike.titleKey);
     if (dislike.artists[0]) addWeight(artists, dislike.artists[0], 1);
   });
-  return { tracks, artists };
+  return { tracks, titles, artists };
 }
 
 // Что происходит прямо сейчас: сколько треков подряд выключили и какие жанры заходят.
@@ -169,7 +173,7 @@ function sessionOf(events, now) {
   const genres = new Map();
   recent.forEach((event) => {
     if (!event.genre) return;
-    if (event.type === 'skip') addWeight(genres, event.genre, -SESSION_COLD);
+    if (event.type === 'skip' || event.type === 'unlike') addWeight(genres, event.genre, -SESSION_COLD);
     else addWeight(genres, event.genre, event.type === 'like' ? SESSION_WARM * 2 : SESSION_WARM);
   });
   return { streak: Math.min(streak, MAX_SKIP_STREAK), genres };
@@ -200,7 +204,7 @@ function scoreTrack(track, profile, context) {
 
   const last = history.lastPlayed.get(key);
   const hours = last === undefined ? Infinity : (now - last) / HOUR;
-  if (hours < BLOCK_REPLAY_HOURS) return null;
+  if (hours < BLOCK_REPLAY_HOURS && !context.allowRecent) return null;
 
   const artist = strongestArtist(track, profile);
   const genre = profile.genres.get(track.genre) ?? 0;
@@ -249,6 +253,7 @@ function kindsByNeed(shares, counts, position) {
 
 function pickBatch(candidates, profile, context, count) {
   const seen = new Set(context.exclude);
+  const titles = new Set(context.excludeTitles ?? []);
   const shares = sharesOf(context.mode, context.session?.streak ?? 0);
   const scored = [];
 
@@ -262,9 +267,13 @@ function pickBatch(candidates, profile, context, count) {
     const kind = kindOf(track, profile, context);
     if (shares[kind] === 0) return;
 
+    const affinity = context.adaptive && taste.affinities(track, context.adaptive);
+    if (affinity?.titleKey && (titles.has(affinity.titleKey) || context.dislikes?.titles?.has(affinity.titleKey)
+      || (!context.allowRecent && context.now - context.adaptive.last.get(affinity.titleKey) < BLOCK_REPLAY_HOURS * HOUR))) return;
     const score = scoreTrack(track, profile, context);
     if (score === null) return;
-    scored.push({ track, score, kind });
+    if (affinity?.titleKey) titles.add(affinity.titleKey);
+    scored.push({ track, score: score + (affinity?.score ?? 0), kind, affinity });
   });
 
   const batch = [];
@@ -273,6 +282,7 @@ function pickBatch(candidates, profile, context, count) {
   const artistCounts = new Map();
   const albumCounts = new Map();
   let previousArtist = context.previousArtist ?? null;
+  let previousName = context.previousName ?? null;
   let lastGenre = null;
   let genreRun = 0;
 
@@ -290,6 +300,7 @@ function pickBatch(candidates, profile, context, count) {
   function bestOf(kind) {
     const fitting = scored.filter((item) => (
       (kind === ANY_KIND || item.kind === kind) && artistKeys(item.track)[0] !== previousArtist
+        && (!previousName || item.affinity?.artist !== previousName)
     ));
     const turn = Math.min(...fitting.map(played));
     return fitting
@@ -301,7 +312,14 @@ function pickBatch(candidates, profile, context, count) {
     // Волна от трека просит похожее на него, а не долю лайков: важнее всего близость к треку.
     const kinds = context.seed ? [ANY_KIND] : kindsByNeed(shares, kindCounts, batch.length);
     const pick = kinds.map(bestOf).find(Boolean);
-    if (!pick) break;
+    if (!pick) {
+      // Небольшая локальная коллекция иногда состоит из одного артиста.
+      if (context.adaptive && (previousArtist || previousName) && scored.length) {
+        previousArtist = previousName = null;
+        continue;
+      }
+      break;
+    }
 
     scored.splice(scored.indexOf(pick), 1);
     const { track, kind } = pick;
@@ -313,6 +331,7 @@ function pickBatch(candidates, profile, context, count) {
     genreRun = track.genre === lastGenre ? genreRun + 1 : 1;
     lastGenre = track.genre;
     previousArtist = mainArtist;
+    previousName = pick.affinity?.artist;
     batch.push(track);
   }
 

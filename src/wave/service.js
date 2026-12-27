@@ -17,7 +17,8 @@ const {
   trackKey,
 } = require('./algorithm');
 
-const HISTORY_LIMIT = 3000;
+const adaptive = require('./taste');
+const HISTORY_LIMIT = 12000;
 const TASTE_LIFETIME = 20 * 60 * 1000;
 const SEED_TRACKS = 5;
 const SEED_ARTISTS = 2;
@@ -42,16 +43,16 @@ const historyFile = () => path.join(app.getPath('userData'), 'wave-history.json'
 const dislikesFile = () => path.join(app.getPath('userData'), 'wave-dislikes.json');
 
 let events = null;
+let historyUpdates = Promise.resolve();
+let readHistory = null;
 let dislikes = null;
 const tastes = new Map();
 
 async function loadEvents() {
   if (events) return events;
-  try {
-    events = JSON.parse(await fs.readFile(historyFile(), 'utf8'));
-  } catch {
-    events = [];
-  }
+  readHistory ??= fs.readFile(historyFile(), 'utf8').then(JSON.parse).catch(() => []);
+  events = await readHistory;
+  readHistory = null;
   return events;
 }
 
@@ -65,19 +66,30 @@ async function loadDislikes() {
   return dislikes;
 }
 
-async function recordEvent(track, type, heard) {
-  const list = await loadEvents();
-  list.push({
-    key: trackKey(track),
-    title: track.title,
-    artists: artistKeys(track),
-    genre: track.genre,
-    type,
-    heard,
-    at: Date.now(),
+function updateHistory(change) {
+  historyUpdates = historyUpdates.catch(() => {}).then(async () => {
+    events = change(await loadEvents()).slice(-HISTORY_LIMIT);
+    const file = historyFile();
+    await fs.writeFile(file + '.tmp', JSON.stringify(events));
+    await fs.rename(file + '.tmp', file);
   });
-  events = list.slice(-HISTORY_LIMIT);
-  await fs.writeFile(historyFile(), JSON.stringify(events));
+  return historyUpdates;
+}
+
+function recordEvent(track, type, heard, signals = {}) {
+  if (!['like', 'add', 'finish', 'skip', 'listen', 'unlike'].includes(type)) return;
+  const event = {
+    key: trackKey(track), title: track.title, artists: artistKeys(track),
+    genre: track.genre, ...adaptive.features(track), type, heard, at: Date.now(),
+    back: signals.back, forward: signals.forward, origin: signals.origin,
+    replay: signals.covered > 0 ? Math.max(0, signals.ms / signals.covered - 1) : 0,
+  };
+  return updateHistory((list) => [...list, event]);
+}
+
+function clearHistory() {
+  forgetTaste();
+  return updateHistory(() => []);
 }
 
 /* Не нравится: живёт отдельно от истории, чтобы не вытесняться из неё со временем */
@@ -95,6 +107,7 @@ async function dislike(track) {
     key,
     title: track.title,
     label: track.artists,
+    ...adaptive.features(track),
     artists: artistKeys(track),
     genre: track.genre,
     at: Date.now(),
@@ -116,7 +129,7 @@ async function tasteOf(provider) {
   const [{ tracks }, ids] = await Promise.all([provider.collection('liked', 0), provider.likedIds()]);
   const taste = {
     at: Date.now(),
-    tracks,
+    tracks: tracks.slice(0, 100),
     keys: ids.map((id) => `${provider.id}:${id}`),
   };
   tastes.set(provider.id, taste);
@@ -155,7 +168,7 @@ function warmSeeds(history, provider, now) {
   for (let i = history.length - 1; i >= 0 && seeds.size < WARM_SEEDS; i -= 1) {
     const event = history[i];
     if (now - event.at > WARM_WINDOW) break;
-    if (event.key.startsWith(prefix) && event.type !== 'skip' && event.title) {
+    if (event.key.startsWith(prefix) && ['finish', 'like', 'add'].includes(event.type) && event.title) {
       seeds.set(event.key, { id: event.key.slice(prefix.length), title: event.title });
     }
   }
@@ -179,7 +192,8 @@ const artistIds = (tracks) => [...new Set(tracks.flatMap((track) => track.artist
 // Своих лайков нет, но вкус известен по другим сервисам: те же артисты ищутся здесь.
 // Искать не по кому или никого не нашлось: отправной точкой становится то, что советует сам сервис.
 async function startersFor(provider, others) {
-  const liked = others.flatMap(({ taste }) => taste.tracks);
+  const liked = others.filter(({ provider: service }) => !['files', 'youtube'].includes(service.id))
+    .flatMap(({ taste }) => taste.tracks);
   const names = sampleRecent(favouriteNames(liked).slice(0, BORROWED_POOL), BORROWED_ARTISTS);
   const found = settledTracks(await Promise.allSettled(names.map(async (name) => (
     (await provider.search(name)).tracks
@@ -194,6 +208,10 @@ async function startersFor(provider, others) {
 }
 
 async function candidatesFrom({ provider, taste }, { history, now, profile, tasteList }, filters) {
+  if (provider.id === 'files' || provider.id === 'youtube') {
+    const pool = await provider.randomTracks(240);
+    return [...taste.tracks, ...pool];
+  }
   const filtered = Boolean(filters?.genre || filters?.era);
   const widen = filtered ? FILTERED_SEEDS_FACTOR : 1;
 
@@ -259,16 +277,19 @@ async function candidatesFromSeed(provider, seed) {
   ];
 }
 
-function explain(track, profile, likedKeys) {
+function explain(track, profile, likedKeys, model) {
+  const reason = adaptive.affinities(track, model).why;
+  if (reason) return reason;
   if (likedKeys.has(trackKey(track))) return 'Из твоих лайков';
   if (track.why) return track.why;
   return strongestArtist(track, profile) > 0 ? 'Твой артист' : 'Новое для тебя';
 }
 
 // Профиль строится только по выбранным сервисам: жанры у них свои и друг к другу не подходят.
-async function prepare(connected, chosen) {
+async function prepare(connected, chosen, learn = true) {
+  if (learn) await historyUpdates.catch(() => {});
   const [history, disliked, tasteList] = await Promise.all([
-    loadEvents(),
+    learn ? loadEvents() : [],
     loadDislikes(),
     tastesOf(connected),
   ]);
@@ -277,21 +298,26 @@ async function prepare(connected, chosen) {
 
   const now = Date.now();
   const isChosen = ({ key }) => chosen.some((provider) => key.startsWith(`${provider.id}:`));
-  const likedTracks = sources.flatMap(({ taste }) => taste.tracks);
+  const likedTracks = [];
+  for (let i = 0; i < 100; i++) {
+    for (const { taste } of sources) if (taste.tracks[i]) likedTracks.push(taste.tracks[i]);
+  }
   return {
     history,
     disliked,
     sources,
     tasteList,
     now,
+    model: adaptive.build(history, likedTracks, disliked, now),
     likedKeys: new Set(tasteList.flatMap(({ taste }) => taste.keys)),
     profile: buildProfile(likedTracks, history.filter(isChosen), now, disliked.filter(isChosen)),
   };
 }
 
-function contextOf({ history, disliked, likedKeys, now }, mode, options) {
+function contextOf({ history, disliked, likedKeys, now, model }, mode, options) {
   return {
-    mode: MODES[mode] ?? MODES.mix,
+    mode: mode === 'auto' ? model.mode : MODES[mode] ?? MODES.mix,
+    adaptive: model,
     likedKeys,
     history: historyOf(history),
     dislikes: dislikesOf(disliked),
@@ -302,41 +328,67 @@ function contextOf({ history, disliked, likedKeys, now }, mode, options) {
   };
 }
 
-async function next(connected, { source, mode, count, exclude, previousArtist, filters, seed }) {
-  // Волна от трека идёт по его сервису, что бы ни было выбрано на экране.
+async function next(connected, { source, mode, count, exclude, previousArtist, previousName, filters, seed, learn, excludeTitles, pending }) {
   const seedProvider = seed ? connected.find((provider) => provider.id === seed.provider) : null;
-  const state = await prepare(connected, seedProvider ? [seedProvider] : scopeOf(connected, source));
+  const chosen = seedProvider && source !== 'all' ? [seedProvider] : scopeOf(connected, source);
+  const state = await prepare(connected, chosen, learn);
   const { likedKeys, profile, sources } = state;
 
-  const pools = seedProvider
-    ? [await candidatesFromSeed(seedProvider, seed)]
-    : await Promise.all(sources.map((item) => candidatesFrom(item, state, filters)));
+  const pools = await Promise.all(sources.map(async (item) => {
+    if (!seedProvider) return candidatesFrom(item, state, filters);
+    if (item.provider === seedProvider) return candidatesFromSeed(seedProvider, seed);
+    const seedFeatures = adaptive.features(seed);
+    return (await item.provider.randomTracks(160)).filter((track) => {
+      const f = adaptive.features(track);
+      return (f.style && f.style === seedFeatures.style) || f.names.some((name) => seedFeatures.names.includes(name));
+    }).map((track) => ({ ...track, fromSeed: true, why: 'В духе «' + seed.title + '»' }));
+  }).map((promise) => promise.catch(() => [])));
 
   const context = contextOf(state, mode, {
     exclude,
     previousArtist,
+    previousName: adaptive.nameKey(previousName),
+    excludeTitles,
     filters: seedProvider ? null : filters,
     seed,
   });
 
-  const batch = pickBatch(pools.flat(), profile, context, count);
-  return batch.map((track) => ({ ...track, why: explain(track, profile, likedKeys) }));
+  const candidates = pools.flat();
+  let batch = pickBatch(candidates, profile, context, count);
+  if (!batch.length && mode === 'auto' && candidates.length) {
+    // В маленькой коллекции через несколько минут вся музыка уже в недавних.
+    // Не повторяем текущий трек, будущую очередь, скрытые и только что пропущенные.
+    const tail = Math.max(1, pending || 1);
+    const recent = state.history.filter((event) => event.type === 'skip' && state.now - event.at < 45 * 60000);
+    batch = pickBatch(candidates, profile, {
+      ...context, allowRecent: true,
+      exclude: [...(exclude ?? []).slice(-tail), ...recent.map((e) => e.key), ...(seed ? [trackKey(seed)] : [])],
+      excludeTitles: [...(excludeTitles ?? []).slice(-tail), ...recent.map((e) => e.titleKey)],
+    }, count);
+  }
+  return batch.map((track) => ({ ...track, why: track.fromSeed ? track.why : explain(track, profile, likedKeys, state.model) }));
 }
 
 // После лайка волна сразу подкладывает похожие, не дожидаясь следующей партии.
-async function similar(connected, track, count, exclude) {
+async function similar(connected, track, count, exclude, learn) {
   const provider = connected.find((item) => item.id === track.provider);
   if (!provider) return [];
 
-  const state = await prepare(connected, [provider]);
+  const state = await prepare(connected, [provider], learn);
   const pool = await similarTo(provider, track);
   return pickBatch(pool, state.profile, contextOf(state, 'mix', { exclude }), count);
 }
 
 // Жанры, которые реально слушают: из них собирается фильтр на экране волны.
 // Отрицательный вес не повод прятать жанр: серия пропусков утягивает в минус и самые любимые.
-async function topGenres(connected, source) {
-  const { profile } = await prepare(connected, scopeOf(connected, source));
+async function topGenres(connected, source, learn) {
+  const { profile, sources } = await prepare(connected, scopeOf(connected, source), learn);
+  for (const { provider } of sources) {
+    if (provider.id !== 'files') continue;
+    for (const track of await provider.randomTracks(150)) {
+      if (track.genre && !profile.genres.has(track.genre)) profile.genres.set(track.genre, 0);
+    }
+  }
   return [...profile.genres]
     .sort((a, b) => b[1] - a[1])
     .slice(0, TOP_GENRES)
@@ -348,6 +400,7 @@ function forgetTaste() {
 }
 
 module.exports = {
+  clearHistory,
   dislike,
   dislikedKeys,
   dislikes: loadDislikes,

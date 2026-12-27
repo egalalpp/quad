@@ -1,0 +1,218 @@
+/* Те же линии и акцент, что в настройках Quad. */
+#crossfade {
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 4px 0 12px;
+}
+#fade-label { color: var(--accent); font-variant-numeric: tabular-nums; }
+#view-stats { padding-bottom: 48px; }
+.stats-toolbar, .stats-period, .stats-tabs, .stats-filters, .stats-controls,
+.log-info, .source-commands, .connect-config, .import-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.stats-toolbar, .stats-filters, .import-row { justify-content: space-between; }
+.stats-tabs { gap: 4px; }
+.stats-tabs button, .stats-period button {
+  padding: 6px 11px;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 20px;
+  font-size: 13px;
+  transition: color 180ms, background-color 180ms;
+}
+.stats-tabs button:hover, .stats-period button:hover:enabled { color: var(--text); }
+.stats-tabs .is-active { background: var(--hover); color: var(--accent); }
+.stats-period { gap: 3px; }
+.stats-period button { font-size: 18px; padding: 2px 9px; }
+.stats-period button:disabled { opacity: .35; cursor: default; }
+.stats-filters { margin: 18px 0 22px; color: var(--muted); font-size: 12px; }
+#stats-range { margin-right: auto; text-transform: capitalize; }
+#view-stats select, .connection select {
+  max-width: 100%;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  color-scheme: dark;
+}
+.stats-section { margin: 26px 0 0; min-width: 0; }
+.stats-section h2, .connection h2 { font: inherit; margin: 0 0 10px; }
+.stats-note, .stats-tile span, .stats-tile small, .connection p, .log-title small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.stats-note { margin: 10px 0; }
+.stats-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 22px;
+  padding: 18px 0;
+  border-block: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.stats-tile { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.stats-tile strong {
+  font-size: clamp(19px, 2.6cqw, 30px);
+  line-height: 1.25;
+  font-weight: 330;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+}
+.stats-tile small, .stat-rank span, .log-title > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.stats-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 30px; }
+.stat-rank {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  width: 100%;
+  padding: 10px 0 11px;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), .45) var(--weight), var(--hover) var(--weight)) left bottom / 100% 1px no-repeat;
+}
+.stat-rank:hover span, .log-row summary:hover { color: var(--accent); }
+.stat-rank em, .stat-rank small, .log-row summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.stat-chart { height: 96px; display: flex; align-items: flex-end; gap: clamp(2px, .75cqw, 8px); }
+.stat-chart > span {
+  position: relative;
+  height: 100%;
+  min-width: 1px;
+  flex: 1;
+}
+.stat-chart > span::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: max(1px, var(--size));
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: .6;
+  transition: opacity 180ms;
+}
+.stat-chart > span:hover::after { opacity: 1; }
+.chart-base { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 8px 0 18px; }
+.stat-heat {
+  display: grid;
+  align-items: center;
+  gap: 3px;
+  grid-template-columns: 20px repeat(24, minmax(0, 1fr));
+  color: var(--muted);
+  font-size: 10px;
+  margin-bottom: 28px;
+}
+.stat-heat i { height: clamp(10px, 2.8cqw, 25px); background: var(--accent); border-radius: 2px; }
+.stat-heat i:hover { outline: 1px solid var(--accent); outline-offset: 1px; }
+.stats-controls { margin-top: 20px; }
+.stats-controls input { flex: 1; min-width: 165px; }
+.log-row { border-bottom: 1px solid var(--hover); }
+.log-row summary {
+  display: grid;
+  grid-template-columns: 124px 1fr auto 40px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  cursor: pointer;
+}
+.log-title { display: grid; min-width: 0; font-size: 13px; color: var(--text); }
+.log-info { padding-bottom: 16px; }
+.log-info p { width: 100%; margin: 0; }
+.connection { padding: 22px 0; border-top: 1px solid var(--line); }
+.connection p { max-width: 660px; margin-bottom: 12px; }
+.connect-config { margin-top: 14px; }
+.connect-config input { min-width: min(230px, 100%); flex: 1; }
+.connection [hidden] { display: none; }
+.import-row { padding: 7px 0; }
+.import-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.import-row > button { font-size: 13px; }
+.connection .import-list { max-height: 270px; overflow-y: auto; padding-right: 10px; }
+.connection .connection-message { color: var(--text); margin-top: 10px; }
+.connection-message:empty { display: none; }
+.track-origin { font-size: 10px; margin-left: 6px; color: var(--muted); }
+.track-action[hidden] { display: none; }
+.connection { scroll-margin-block: 12px; }
+.connection input[type="checkbox"] { accent-color: var(--accent); margin-right: 10px; }
+.connection .import-list label { display: block; font-size: 13px; padding: 6px 0; }
+.connection .import-list small { display: block; margin-left: 24px; color: var(--muted); }
+#voice-model {
+  display: flex;
+  margin-top: 12px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#voice-model[hidden], #voice-model [hidden], #karaoke-clear[hidden] { display: none; }
+#voice-model svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#voice-model .voice-check { stroke-dasharray: 1; stroke-dashoffset: 1; }
+#voice-model[data-stage="ready"] { color: var(--accent); }
+#voice-model[data-stage="ready"] .voice-weight { opacity: 0; }
+#voice-model[data-stage="ready"] .voice-check { stroke-dashoffset: 0; transition: stroke-dashoffset 360ms var(--ease); }
+#voice-model[data-stage="downloading"] svg { animation: save-pulse 950ms ease-in-out infinite alternate; }
+#voice-retry { margin-top: 0; }
+#voice-size { flex: none; font-variant-numeric: tabular-nums; }
+#voice-bar { width: min(180px, 30%); min-width: 32px; height: 4px; appearance: none; border: 0; }
+#voice-bar::-webkit-progress-bar { background: var(--hover); border-radius: 2px; }
+#voice-bar::-webkit-progress-value { background: var(--accent); border-radius: 2px; transition: width 120ms linear; }
+@media (prefers-reduced-motion: reduce) {
+  #voice-model[data-stage="downloading"] svg { animation: none; }
+  #voice-model[data-stage="ready"] .voice-check, #voice-bar::-webkit-progress-value { transition: none; }
+}
+#karaoke {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+#karaoke[hidden], #karaoke-mix[hidden], #karaoke-progress:empty { display: none; }
+#karaoke-level { width: min(120px, 16vw); vertical-align: middle; accent-color: var(--accent); margin: 0 6px; }
+#karaoke-percent { display: inline-block; min-width: 34px; font-variant-numeric: tabular-nums; }
+#karaoke-run:hover { color: var(--accent); }
+@container view (max-width: 610px) {
+  .stats-pair { grid-template-columns: 1fr; }
+  .log-row summary { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .log-title { grid-row: 1; }
+  .stats-tabs button { padding: 5px 8px; }
+  .stats-toolbar { gap: 8px; }
+}
+@media (max-height: 570px) {
+  .nav { gap: 4px; padding-block: 10px; overflow-y: auto; }
+}
+@media (max-width: 1140px) {
+  .head .source-option { font-size: 11px; padding-inline: 7px; }
+  .head .source-switch { max-width: 62%; overflow-x: auto; }
+  .head .source-switch::-webkit-scrollbar { height: 0; }
+}

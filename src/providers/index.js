@@ -8,6 +8,8 @@
 // волна начинает с этого на пустом аккаунте, если вкус не удалось взять с других сервисов).
 const soundcloud = require('./soundcloud');
 const yandex = require('./yandex');
+const files = require('./files');
+const youtube = require('./youtube');
 
 const REQUIRED = [
   'isConnected',
@@ -28,14 +30,11 @@ const REQUIRED = [
 
 const ALL = 'all';
 
-const services = [yandex, soundcloud];
+const services = [yandex, soundcloud, files, youtube];
 
 // Кнопки на заставке и строки в Аккаунтах уже есть, подключения пока нет.
 const planned = [
-  { id: 'spotify', name: 'Spotify' },
   { id: 'apple', name: 'Apple Music' },
-  { id: 'youtube', name: 'YouTube Music' },
-  { id: 'files', name: 'Локальные файлы' },
 ];
 
 function missingMethods(provider) {

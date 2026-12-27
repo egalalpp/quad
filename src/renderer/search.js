@@ -11,18 +11,25 @@
   const recentBox = document.getElementById('search-recent');
   const results = document.getElementById('search-results');
   const scroller = document.querySelector('.scroll');
+  const videoLink = (text) => /^https:\/\/(?:(?:www\.|music\.|m\.)?youtube\.com|youtu\.be)\//i.test(text);
+  const videoSearch = () => ['youtube', 'all'].includes(sources.value) && quadPlayer.account('youtube')?.connected;
 
   const sources = new SourceSwitch(document.getElementById('search-sources'), {
     storageKey: 'quad.searchSource',
+    preferAll: true,
     onChange: () => {
       const text = input.value.trim();
+      searchHint();
       input.focus();
-      if (text) runSearch(text);
+      if (text) runSearch(text, sources.value === 'youtube');
     },
   });
 
   let timer = 0;
   let request = 0;
+  function searchHint() {
+    input.placeholder = videoSearch() ? 'Поиск · Enter для каталога YouTube' : 'Поиск';
+  }
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -64,7 +71,7 @@
       chip.addEventListener('click', () => {
         input.value = text;
         input.focus();
-        runSearch(text);
+        runSearch(text, true);
       });
       return chip;
     }));
@@ -103,7 +110,7 @@
         quadEntity.open(item);
         return;
       }
-      const index = tracks.findIndex((track) => track.id === item.id);
+      const index = tracks.findIndex((track) => track.id === item.id && track.provider === item.provider);
       if (index >= 0) quadPlayer.play(tracks, index);
       else quadPlayer.play([item], 0);
     });
@@ -144,17 +151,19 @@
     show('results');
   }
 
-  async function runSearch(text) {
+  async function runSearch(text, full = false) {
     clearTimeout(timer);
     request += 1;
     const current = request;
     results.classList.add('is-updating');
 
     try {
-      const found = await music.search(text, sources.value);
+      const found = videoLink(text)
+        ? { tracks: [await music.youtubeLink(text)], albums: [], artists: [] }
+        : await music.search(text, sources.value, full);
       if (current !== request) return;
       const isEmpty = !found.best && found.tracks.length + found.artists.length + found.albums.length === 0;
-      if (isEmpty) showIdle('Ничего не нашлось');
+      if (isEmpty) showIdle(!full && videoSearch() ? 'Нажми Enter для поиска в YouTube Music' : 'Ничего не нашлось');
       else render(found);
     } catch {
       if (current === request) showIdle('Не удалось выполнить поиск');
@@ -169,13 +178,20 @@
     const text = input.value.trim();
 
     if (!text) showDefault();
-    else if (!quadPlayer.hasAccount()) showIdle('Сначала подключи аккаунт');
+    else if (!quadPlayer.hasAccount() && !videoLink(text)) showIdle('Сначала подключи аккаунт');
     else timer = setTimeout(() => runSearch(text), SEARCH_DELAY);
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    const text = input.value.trim();
+    if (text && (videoLink(text) || quadPlayer.hasAccount())) runSearch(text, true);
   });
 
   results.addEventListener('click', () => remember(input.value.trim()));
 
   document.addEventListener('quad:accounts', () => {
+    searchHint();
     if (!input.value.trim()) showDefault();
   });
 })();

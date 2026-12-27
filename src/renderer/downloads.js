@@ -24,10 +24,11 @@
   // Трек мог быть скачан раньше: после перезапуска галочка должна остаться.
   async function checkCurrent() {
     const track = quadPlayer.currentTrack();
-    if (!track || saved.has(keyOf(track))) return;
+    if (!track || track.canDownload === false || saved.has(keyOf(track))) return;
     if (await music.isDownloaded(track)) {
       saved.add(keyOf(track));
       render();
+      document.dispatchEvent(new CustomEvent('quad:saved'));
     }
   }
 
@@ -52,6 +53,7 @@
       saved.add(key);
       saving.delete(key);
       render();
+      document.dispatchEvent(new CustomEvent('quad:saved'));
       document.dispatchEvent(new CustomEvent('quad:library-changed'));
     } catch {
       saving.delete(key);
@@ -65,6 +67,7 @@
   }
 
   buttons.forEach((button) => button.addEventListener('click', saveCurrent));
+  quadPlayer.isDownloaded = (track) => saved.has(keyOf(track));
   document.addEventListener('quad:track', () => {
     render();
     checkCurrent();

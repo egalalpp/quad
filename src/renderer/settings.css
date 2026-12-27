@@ -512,6 +512,29 @@
   color: #fff;
 }
 
+#dislikes-open {
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+#dislikes-count { margin-left: auto; font-size: 13px; }
+#dislikes-open svg { width: 16px; height: 16px; transition: transform 160ms var(--ease); }
+#dislikes-open:hover svg { transform: translateX(2px); color: #fff; }
+#view-dislikes { max-width: 916px; }
+#dislikes-back { padding-left: 0; }
+#dislikes-total { font-size: 13px; }
+#dislikes-filter { width: 100%; }
+#dislikes-more[hidden], #dislikes-filter[hidden] { display: none; }
+#hidden-list .hidden-row { grid-template-columns: minmax(0, 1fr) auto; gap: 18px; padding-block: 9px; }
+#hidden-list .playlist-open { display: grid; gap: 3px; cursor: default; }
+#hidden-list .playlist-open > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hidden-list .muted { font-size: 13px; }
+#hidden-list .row-action { font-size: 13px; }
+#hidden-list .row-action:hover { color: var(--accent); }
+
 /* Кнопка волны в меню */
 
 .nav-wave {

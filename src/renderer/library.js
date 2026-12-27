@@ -13,6 +13,7 @@
   const trackList = new TrackList(page, { reorderable: true });
   const sources = new SourceSwitch(document.getElementById('library-sources'), {
     storageKey: 'quad.librarySource',
+    preferAll: true,
     onChange: showSource,
   });
 
@@ -39,7 +40,7 @@
     const { count = 0 } = collection;
     trackList.open({
       ...collection,
-      subtitle: `${count} ${quadPlayer.plural(count, 'трек', 'трека', 'треков')}`,
+      subtitle: collection.subtitle ?? [collection.providerName, count + ' ' + quadPlayer.plural(count, 'трек', 'трека', 'треков')].filter(Boolean).join(' · '),
       emptyText: collection.provider === 'downloads' ? 'Скачанных треков пока нет' : 'Здесь пока пусто',
     });
   }
@@ -63,10 +64,17 @@
     const title = document.createElement('span');
     title.className = 'collection-link-title';
     title.textContent = collection.title;
+    const service = quadPlayer.services().find((s) => s.id === collection.provider);
+    if (service && sources.value === 'all') {
+      title.title = collection.title + ' · ' + service.name;
+      if (collection.id === 'liked' && !collection.title.includes(service.name) && !['files', 'youtube'].includes(service.id)) {
+        title.textContent = service.name + ' · ' + collection.title;
+      }
+    }
 
     const count = document.createElement('span');
     count.className = 'collection-link-count';
-    count.textContent = collection.count;
+    count.textContent = collection.count ?? '';
 
     link.append(thumb, title, count);
     link.classList.toggle('is-active', linkKey(collection) === activeId);
@@ -136,11 +144,6 @@
     stale = false;
     request += 1;
     const current = request;
-
-    if (!quadPlayer.hasAccount()) {
-      showMessage('Подключи аккаунт, чтобы увидеть медиатеку');
-      return;
-    }
 
     showMessage('Загрузка');
     try {

@@ -59,7 +59,7 @@
   let loading = false;
   let rebuild = 0;
   let switching = false;
-  let mode = localStorage.getItem(MODE_KEY) ?? 'mix';
+  let mode = localStorage.getItem(MODE_KEY) ?? 'auto';
   let filters = { genre: null, era: null, ...JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null') };
   let seed = null;
 
@@ -68,13 +68,22 @@
   const isActive = () => queue !== null && quadPlayer.queueIs(queue);
   const genreName = (genre) => GENRE_NAMES[genre] ?? genre.charAt(0).toUpperCase() + genre.slice(1);
 
-  function requestOptions(count, exclude, previousArtist) {
-    return { source: sources.value, mode, count, exclude, previousArtist, filters, seed };
+  function requestOptions(count, list) {
+    const last = list.at(-1);
+    const recent = list.slice(-240);
+    const norm = (value) => String(value ?? '').normalize('NFKC').toLowerCase()
+      .replace(/ё/g, 'е').replace(/\s+-\s+topic$/, '').replace(/\s+/g, ' ').trim();
+    return {
+      source: sources.value, mode, count, exclude: recent.map(keyOf), filters, seed,
+      pending: isActive() ? Math.max(1, list.length - quadPlayer.queueIndex()) : 1,
+      previousArtist: last ? mainArtist(last) : null, previousName: last?.artistList[0]?.name,
+      excludeTitles: recent.map((track) => norm(track.artistList[0]?.name) + '\n' + norm(track.title)),
+      learn: quadListening.enabled(),
+    };
   }
 
   async function load(count) {
-    const last = queue.at(-1);
-    return music.waveNext(requestOptions(count, queue.map(keyOf), last ? mainArtist(last) : null));
+    return music.waveNext(requestOptions(count, queue));
   }
 
   async function refill() {
@@ -95,18 +104,21 @@
   }
 
   async function start() {
+    const started = ++rebuild;
     queue = [];
     seed = null;
     loading = true;
     document.body.classList.add('wave-loading');
     try {
       const tracks = await load(FIRST_BATCH);
+      if (started !== rebuild) return;
       queue.push(...tracks);
       if (tracks.length > 0) quadPlayer.play(queue, 0);
       else quadPlayer.showToast('Под такие настройки ничего не нашлось');
     } catch {
-      quadPlayer.showToast('Не удалось собрать волну');
+      if (started === rebuild) quadPlayer.showToast('Не удалось собрать волну');
     } finally {
+      if (started !== rebuild) return;
       loading = false;
       document.body.classList.remove('wave-loading');
       renderTune();
@@ -120,24 +132,27 @@
 
     queue = [track];
     seed = track;
-    rebuild += 1;
+    const started = ++rebuild;
     loading = true;
     document.body.classList.add('wave-loading');
     try {
-      queue.push(...await load(FIRST_BATCH));
-      if (isPlaying) quadPlayer.adoptQueue(queue, 0);
+      const tracks = await load(FIRST_BATCH);
+      if (started !== rebuild) return;
+      queue.push(...tracks);
+      if (isPlaying && quadPlayer.currentTrack() === playing) quadPlayer.adoptQueue(queue, 0);
       else quadPlayer.play(queue, 0);
       quadPlayer.showToast(`Волна по треку: ${track.title}`);
     } catch {
-      quadPlayer.showToast('Не удалось собрать волну');
+      if (started === rebuild) quadPlayer.showToast('Не удалось собрать волну');
     } finally {
+      if (started !== rebuild) return;
       loading = false;
       document.body.classList.remove('wave-loading');
       renderTune();
     }
   }
 
-  // Смена настроек: всё, что ещё не играло, заменяется новым набором, и волна сразу на него переходит.
+  // Перестраиваем только хвост. Текущий трек и вручную добавленные остаются на месте.
   async function applyChanges() {
     if (!isActive()) return;
     rebuild += 1;
@@ -146,11 +161,7 @@
 
     document.body.classList.add('wave-loading');
     try {
-      const tracks = await music.waveNext(requestOptions(
-        FIRST_BATCH,
-        queue.slice(0, position + 1).map(keyOf),
-        mainArtist(queue[position]),
-      ));
+      const tracks = await music.waveNext(requestOptions(FIRST_BATCH, queue.slice(0, position + 1)));
       if (current !== rebuild || !isActive()) return;
       if (tracks.length === 0) {
         quadPlayer.showToast('Под такие настройки ничего не нашлось');
@@ -158,12 +169,11 @@
       }
 
       const next = quadPlayer.queueIndex() + 1;
-      queue.splice(next, queue.length, ...tracks);
-
-      // Это смена настроек, а не пропуск: трек не должен попасть в нелюбимые.
-      switching = true;
-      quadPlayer.play(queue, next);
-      switching = false;
+      const heard = new Set(queue.slice(0, next).map(keyOf));
+      queue.splice(next, queue.length, ...tracks.filter((t) => !heard.has(keyOf(t))));
+      quadPlayer.renderQueue();
+      quadPlayer.rememberQueue(true);
+      quadPlayer.showToast('Волна изменится со следующего трека');
     } catch {
       // Очередь остаётся прежней.
     } finally {
@@ -201,6 +211,7 @@
 
     popDislike();
     await music.waveDislike(track);
+    quadListening.action('dislike', track);
     if (isActive()) dropArtist(track);
 
     // Запись уже есть, отдельный пропуск засчитывать не нужно.
@@ -260,7 +271,7 @@
     seedChip.textContent = seed ? `От «${seed.title}»` : 'От этого трека';
 
     if (tunePanel.hidden) return;
-    const genres = await music.waveGenres(sources.value).catch(() => []);
+    const genres = await music.waveGenres(sources.value, quadListening.enabled()).catch(() => []);
     const list = filters.genre && !genres.includes(filters.genre) ? [filters.genre, ...genres] : genres;
     genreBox.replaceChildren(
       chip('Любой', !filters.genre, () => setFilter('genre', filters.genre)),
@@ -308,22 +319,20 @@
   /* События */
 
   document.addEventListener('quad:listen', ({ detail }) => {
-    if (switching) return;
-    const { track, played, duration, finished } = detail;
-    const heard = played / duration;
-
-    if (finished || heard >= FINISH_SHARE) {
-      music.waveEvent(track, 'finish', heard);
-    } else if (played < SKIP_SECONDS && heard < SKIP_SHARE) {
-      music.waveEvent(track, 'skip', heard);
-      if (isActive()) dropArtist(track);
-    }
+    if (switching || !quadListening.enabled() || detail.preview) return;
+    const { track, played, duration, finished, signals, explicitSkip } = detail;
+    const heard = duration > 0 ? Math.min(1, signals.covered / 1000 / duration) : 0;
+    if (played < 1 && !explicitSkip) return;
+    const skip = heard < SKIP_SHARE && (explicitSkip || played < SKIP_SECONDS);
+    const type = skip ? 'skip' : heard >= FINISH_SHARE || (finished && heard >= 0.6) ? 'finish' : 'listen';
+    music.waveEvent(track, type, heard, signals).catch(quadListening.warn);
+    if (isActive() && type === 'skip' && signals.origin === 'wave') dropArtist(track);
   });
 
   // Лайк в волне срабатывает сразу: следом идут похожие, а не только через партию.
   document.addEventListener('quad:liked', async ({ detail: track }) => {
     if (!isActive()) return;
-    const tracks = await music.waveSimilar(track, SIMILAR_AFTER_LIKE, queue.map(keyOf)).catch(() => []);
+    const tracks = await music.waveSimilar(track, SIMILAR_AFTER_LIKE, queue.map(keyOf), quadListening.enabled()).catch(() => []);
     if (!isActive() || tracks.length === 0) return;
     queue.splice(quadPlayer.queueIndex() + 1, 0, ...tracks);
     quadPlayer.renderQueue();
@@ -331,7 +340,7 @@
 
   document.addEventListener('quad:track', () => {
     const current = quadPlayer.currentTrack();
-    if (isActive() && queue.length - quadPlayer.queueIndex() <= REFILL_AT) refill();
+    if (!quadPlayer.restoring() && isActive() && queue.length - quadPlayer.queueIndex() <= REFILL_AT) refill();
     document.body.classList.toggle('wave-on', isActive());
     dislikeButton.disabled = current === null;
     playerWaveButton.disabled = current === null;
@@ -349,7 +358,7 @@
   }
 
   function setMode(nextMode) {
-    if (!['familiar', 'mix', 'discover'].includes(nextMode)) return;
+    if (!['auto', 'familiar', 'mix', 'discover'].includes(nextMode)) return;
     const changed = nextMode !== mode;
     mode = nextMode;
     localStorage.setItem(MODE_KEY, mode);
@@ -377,10 +386,14 @@
 
   // Лайки и вкус подгружаются заранее, чтобы первый запуск волны не ждал ещё и их.
   document.addEventListener('quad:accounts', () => {
-    if (quadPlayer.hasAccount()) music.waveGenres(sources.value).catch(() => {});
+    if (quadPlayer.hasAccount()) music.waveGenres(sources.value, quadListening.enabled()).catch(() => {});
   });
 
   showMode();
   renderTune();
-  window.quadWave = { start, startFrom, isActive, mode: () => mode, setMode, dislike: dislikeCurrent };
+  window.quadWave = {
+    start, startFrom, isActive, mode: () => mode, setMode, dislike: dislikeCurrent,
+    snapshot: () => isActive() ? { seed } : null,
+    restore: (tracks, state) => { queue = tracks; seed = state.seed; },
+  };
 })();

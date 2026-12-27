@@ -47,7 +47,8 @@
     return filter;
   });
 
-  [context.createMediaElementSource(audio), ...filters, context.destination]
+  audio.connect(context, filters[0]);
+  [...filters, context.destination]
     .reduce((from, to) => from.connect(to));
 
   // По нему экран волны слышит музыку.
@@ -268,39 +269,118 @@
     }));
   }
 
-  /* Скрытые треки */
+  /* Не понравились */
 
-  async function renderHidden() {
-    const tracks = await music.waveDislikes();
+  const hiddenOpen = document.getElementById('dislikes-open');
+  const hiddenBack = document.getElementById('dislikes-back');
+  const hiddenFilter = document.getElementById('dislikes-filter');
+  const hiddenCount = document.getElementById('dislikes-count');
+  const hiddenTotal = document.getElementById('dislikes-total');
+  const hiddenMore = document.getElementById('dislikes-more');
+  const scroller = document.querySelector('.scroll');
+  const serviceNames = { files: 'Файлы', youtube: 'YouTube Music', soundcloud: 'SoundCloud', yandex: 'Яндекс Музыка' };
+  const pageSize = 50;
+  let hidden = [];
+  let hiddenLimit = pageSize;
+  let hiddenRequest = 0;
+  let settingsPosition = 0;
+  const normal = (text) => text.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').trim();
+  const countLabel = (n) => n + ' ' + quadPlayer.plural(n, 'трек', 'трека', 'треков');
 
-    if (tracks.length === 0) {
+  function drawHidden() {
+    hiddenCount.textContent = countLabel(hidden.length);
+    if (document.body.dataset.view !== 'dislikes') return;
+    const words = normal(hiddenFilter.value).split(/\s+/);
+    const matches = hidden.filter((track) => {
+      const label = normal(track.title + ' ' + track.label);
+      return words.every((word) => label.includes(word));
+    });
+    hiddenTotal.textContent = matches.length === hidden.length ? countLabel(hidden.length)
+      : matches.length + ' из ' + hidden.length;
+    hiddenMore.hidden = matches.length <= hiddenLimit;
+    hiddenFilter.hidden = !hidden.length;
+    if (!matches.length) {
       const empty = document.createElement('p');
       empty.className = 'muted';
-      empty.textContent = 'Здесь будут треки, которым ты поставил «Не нравится»';
+      empty.textContent = hidden.length ? 'Ничего не нашлось' : 'Здесь будут треки, которым ты поставишь «Не нравится».';
       hiddenList.replaceChildren(empty);
       return;
     }
-
-    hiddenList.replaceChildren(...[...tracks].reverse().map((track) => {
+    hiddenList.replaceChildren(...matches.slice(0, hiddenLimit).map((track) => {
       const row = document.createElement('div');
       row.className = 'playlist-row hidden-row';
-
+      const text = document.createElement('span');
+      text.className = 'playlist-open';
       const title = document.createElement('span');
-      title.className = 'playlist-open';
-      title.textContent = `${track.title} — ${track.label}`;
-
+      title.textContent = track.title;
+      const details = document.createElement('span');
+      details.className = 'muted';
+      const date = track.at ? new Date(track.at).toLocaleDateString('ru') : '';
+      details.textContent = [track.label, serviceNames[track.key.split(':')[0]], date].filter(Boolean).join(' · ');
+      text.append(title, details);
+      text.title = title.textContent + ' · ' + details.textContent;
       const restore = document.createElement('button');
       restore.className = 'row-action';
       restore.textContent = 'Вернуть';
-      restore.addEventListener('click', async () => {
-        await music.waveUndislike(track.key);
-        renderHidden();
-      });
-
-      row.append(title, restore);
+      restore.setAttribute('aria-label', 'Вернуть в рекомендации ' + track.title + ' — ' + track.label);
+      restore.onclick = async () => {
+        restore.disabled = true;
+        try {
+          await music.waveUndislike(track.key);
+          document.dispatchEvent(new CustomEvent('quad:dislikes-changed'));
+          quadPlayer.showToast('Снова в рекомендациях · ' + track.title);
+        } catch {
+          restore.disabled = false;
+          quadPlayer.showToast('Не удалось вернуть трек');
+        }
+      };
+      row.append(text, restore);
       return row;
     }));
   }
+
+  async function renderHidden() {
+    const id = ++hiddenRequest;
+    try {
+      const list = await music.waveDislikes();
+      if (id !== hiddenRequest) return;
+      hidden = list.reverse();
+      drawHidden();
+    } catch {
+      if (id === hiddenRequest) quadPlayer.showToast('Не удалось загрузить скрытые треки');
+    }
+  }
+
+  function goBack() {
+    showView('settings');
+    scroller.scrollTop = settingsPosition;
+    hiddenOpen.focus({ preventScroll: true });
+  }
+  hiddenOpen.onclick = () => {
+    settingsPosition = scroller.scrollTop;
+    hiddenFilter.value = '';
+    hiddenLimit = pageSize;
+    showView('dislikes', 'Не понравились');
+    drawHidden();
+    hiddenBack.focus({ preventScroll: true });
+    renderHidden();
+  };
+  hiddenBack.onclick = goBack;
+  hiddenFilter.oninput = () => { hiddenLimit = pageSize; drawHidden(); };
+  hiddenMore.onclick = () => { hiddenLimit += pageSize; drawHidden(); };
+  document.addEventListener('keydown', (event) => {
+    if (document.body.dataset.view !== 'dislikes' || !document.getElementById('track-page').hidden
+      || !document.getElementById('playlist-menu').hidden) return;
+    if (event.key === 'Escape' && event.target === hiddenFilter && hiddenFilter.value) return;
+    if (event.key === 'Escape' || (event.altKey && event.key === 'ArrowLeft')) {
+      event.preventDefault();
+      goBack();
+    }
+  }, true);
+  document.addEventListener('quad:view', ({ detail }) => {
+    if (detail === 'settings') renderHidden();
+    if (detail !== 'dislikes') hiddenList.replaceChildren();
+  });
 
   playlistForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -315,7 +395,6 @@
   navItem.addEventListener('click', () => {
     renderDevices();
     renderPlaylists();
-    renderHidden();
   });
   document.addEventListener('quad:library-changed', renderPlaylists);
   document.addEventListener('quad:dislikes-changed', renderHidden);

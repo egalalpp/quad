@@ -46,8 +46,9 @@
   }
 
   button.addEventListener('click', start);
+  window.quadMix = { active: isActive, restore: (tracks) => { queue = tracks; } };
 
   document.addEventListener('quad:track', () => {
-    if (isActive() && queue.length - quadPlayer.queueIndex() <= REFILL_AT) refill();
+    if (!quadPlayer.restoring() && isActive() && queue.length - quadPlayer.queueIndex() <= REFILL_AT) refill();
   });
 })();

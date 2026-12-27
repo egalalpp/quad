@@ -8,6 +8,12 @@ const playlists = require('./playlists');
 const updater = require('./updater');
 const { planned, scopeOf, services } = require('./providers');
 const wave = require('./wave/service');
+const files = require('./providers/files');
+const unified = require('./unified');
+const spotify = require('./providers/spotify');
+const youtube = require('./providers/youtube');
+const video = require('./video-player');
+const karaoke = require('./karaoke');
 
 const isMac = process.platform === 'darwin';
 
@@ -41,7 +47,7 @@ function shuffled(list) {
 // браузер не отдаёт в обработку данные с чужого домена, если сервер явно этого не разрешил.
 function allowAudioProcessing() {
   session.defaultSession.webRequest.onHeadersReceived(
-    { urls: services.flatMap((provider) => provider.mediaHosts) },
+    { urls: services.flatMap((provider) => provider.mediaHosts).filter((url) => url.startsWith('https:')) },
     (details, callback) => {
       if (details.resourceType !== 'media' && details.resourceType !== 'image') {
         callback({});
@@ -62,6 +68,8 @@ let quitting = false;
 let closeToTray = true;
 let lastMiniState = null;
 let trayKey = '';
+video.install(() => mainWindow);
+karaoke.install(() => mainWindow);
 
 function showMainWindow() {
   if (!mainWindow) {
@@ -158,6 +166,8 @@ function createWindow() {
     }
   });
   win.on('closed', () => {
+    video.close();
+    karaoke.shutdown();
     mainWindow = null;
     miniPlayer.close();
   });
@@ -186,19 +196,58 @@ ipcMain.handle('music:accounts', async () => [
   ...await Promise.all(services.map(async (provider) => ({
     id: provider.id,
     name: provider.name,
-    ...(await provider.status()),
+    ...(await provider.status().catch(() => ({ connected: false }))),
   }))),
+  { id: spotify.id, name: spotify.name, transfer: true, connected: await spotify.isConnected() },
   ...planned.map((service) => ({ ...service, planned: true, connected: false })),
 ]);
 
-ipcMain.handle('music:connect', (event, id) => providerById(id).login(senderWindow(event)));
-ipcMain.handle('music:disconnect', (_event, id) => providerById(id).logout());
+ipcMain.handle('music:connect', async (event, id) => {
+  const result = await providerById(id).login(senderWindow(event));
+  wave.forgetTaste();
+  return result;
+});
+ipcMain.handle('music:disconnect', async (_event, id) => {
+  if (id === 'spotify') return spotify.logout();
+  await providerById(id).logout();
+  wave.forgetTaste();
+});
+ipcMain.handle('youtube:link', (_event, url) => youtube.link(url));
+ipcMain.handle('spotify:login', (event, clientId) => spotify.login(senderWindow(event), clientId));
+ipcMain.handle('spotify:list', () => spotify.list());
+ipcMain.handle('spotify:export', (event) => spotify.fromFile(senderWindow(event)));
+ipcMain.handle('spotify:preview', async (event, playlistId, source) => {
+  const available = (await connectedProviders()).filter((s) => s.id !== 'youtube'
+    && (source === s.id || source === 'all')).sort((a, b) => Number(b.id === 'files') - Number(a.id === 'files'));
+  return spotify.preview(playlistId, available, (done, total) => {
+    if (!event.sender.isDestroyed()) event.sender.send('spotify:progress', done, total);
+  });
+});
+ipcMain.handle('spotify:import', async (_event, indices) => {
+  const { title, tracks } = spotify.take(indices);
+  const playlist = await playlists.create(title, tracks);
+  return { id: playlist.id, count: tracks.length };
+});
+ipcMain.on('spotify:cancel', () => spotify.cancel());
+ipcMain.on('provider:open', (_event, url) => {
+  if (typeof url === 'string' && /^https:\/\/(?:open\.spotify\.com\/(?:playlist\/[a-zA-Z0-9]{22}|collection\/tracks)|music\.youtube\.com\/watch\?v=[\w-]{11}|developer\.spotify\.com\/dashboard|console\.cloud\.google\.com\/apis\/credentials)$/.test(url)) {
+    shell.openExternal(url).catch(() => {});
+  }
+});
+ipcMain.handle('files:manage', async (event, action, sourceId) => {
+  const result = await files.manage(senderWindow(event), action, sourceId);
+  if (result) wave.forgetTaste();
+  return result;
+});
 ipcMain.handle('music:stream', async (_event, id, trackId) => (
-  await downloads.localStream(id, trackId) ?? providerById(id).streamUrl(trackId)
+  (id === 'files' || id === 'youtube' ? null : await downloads.localStream(id, trackId))
+    ?? providerById(id).streamUrl(trackId)
 ));
 
 // Сначала текст самого сервиса, а если его нет или он не загрузился, то запасной источник.
 async function lyricsOf(track) {
+  if (track.provider === 'youtube') return null;
+  if (track.provider === 'files') return files.lyrics(track.id);
   if (track.lyrics) {
     try {
       return await providerById(track.provider).lyrics(track.id, track.lyrics);
@@ -211,12 +260,13 @@ async function lyricsOf(track) {
 
 ipcMain.handle('music:lyrics', (_event, track) => lyricsOf(track));
 
-ipcMain.handle('music:collection', (_event, id, collectionId, offset) => (
-  providerById(id).collection(collectionId, offset)
+ipcMain.handle('music:collection', async (_event, id, collectionId, offset) => (
+  id === unified.id ? unified.collection(await connectedProviders(), downloads, offset)
+    : providerById(id).collection(collectionId, offset)
 ));
 
 async function connectedProviders() {
-  const flags = await Promise.all(services.map((provider) => provider.isConnected()));
+  const flags = await Promise.all(services.map((provider) => provider.isConnected().catch(() => false)));
   return services.filter((_provider, index) => flags[index]);
 }
 
@@ -229,29 +279,22 @@ async function fromConnected(ask, source) {
   return found.flatMap((result) => result.value);
 }
 
-ipcMain.handle('music:search', async (_event, text, source) => {
-  const results = await fromConnected(async (provider) => [await provider.search(text)], source);
-  return {
-    best: results.find((result) => result.best)?.best ?? null,
-    tracks: results.flatMap((result) => result.tracks),
-    artists: results.flatMap((result) => result.artists),
-    albums: results.flatMap((result) => result.albums),
-  };
+ipcMain.handle('music:search', async (_event, text, source, full) => {
+  const results = await fromConnected(async (provider) => [await provider.search(text, full === true)], source);
+  return unified.search(results, text);
 });
 
 let adopted = null;
 
 ipcMain.handle('music:library', async () => {
-  adopted ??= downloads.adopt((text) => fromConnected(async (provider) => (await provider.search(text)).tracks));
-  await adopted;
-
-  const remote = await fromConnected((provider) => provider.library());
-  return [
-    ...remote.filter((collection) => collection.id === 'liked'),
-    await downloads.library(),
-    ...remote.filter((collection) => collection.id !== 'liked'),
-    ...(await playlists.library()),
-  ];
+  const connected = await connectedProviders();
+  const yandex = connected.find((service) => service.id === 'yandex');
+  if (yandex) adopted ??= downloads.adopt(async (text) => (await yandex.search(text)).tracks).catch(() => {});
+  const parts = await Promise.allSettled([
+    ...connected.map((provider) => provider.library()), downloads.library(), playlists.library(),
+  ]);
+  const items = parts.flatMap((part) => part.status === 'fulfilled' ? part.value : []);
+  return [unified.summary(items), ...items];
 });
 
 ipcMain.handle('music:liked-keys', () => fromConnected(async (provider) => (
@@ -263,11 +306,12 @@ ipcMain.handle('music:set-liked', async (_event, id, trackId, liked) => {
 });
 
 ipcMain.handle('wave:next', async (_event, options) => wave.next(await connectedProviders(), options));
-ipcMain.handle('wave:event', (_event, track, type, heard) => wave.recordEvent(track, type, heard));
-ipcMain.handle('wave:similar', async (_event, track, count, exclude) => (
-  wave.similar(await connectedProviders(), track, count, exclude)
+ipcMain.handle('wave:event', (_event, track, type, heard, signals) => wave.recordEvent(track, type, heard, signals));
+ipcMain.handle('wave:clear', () => wave.clearHistory());
+ipcMain.handle('wave:similar', async (_event, track, count, exclude, learn) => (
+  wave.similar(await connectedProviders(), track, count, exclude, learn)
 ));
-ipcMain.handle('wave:genres', async (_event, source) => wave.topGenres(await connectedProviders(), source));
+ipcMain.handle('wave:genres', async (_event, source, learn) => wave.topGenres(await connectedProviders(), source, learn));
 ipcMain.handle('wave:dislike', (_event, track) => wave.dislike(track));
 ipcMain.handle('wave:undislike', (_event, key) => wave.undislike(key));
 ipcMain.handle('wave:dislikes', () => wave.dislikes());
@@ -285,6 +329,9 @@ ipcMain.handle('downloads:folder', () => downloads.folder());
 ipcMain.handle('downloads:choose', (event) => downloads.chooseFolder(senderWindow(event)));
 ipcMain.handle('downloads:open', () => downloads.openFolder());
 ipcMain.handle('downloads:save', async (_event, track) => {
+  if (track.provider === 'files' || track.provider === 'youtube' || track.canDownload === false) {
+    throw new Error('Для этого источника скачивание недоступно');
+  }
   const [stream, text] = await Promise.all([
     providerById(track.provider).streamUrl(track.id),
     lyricsOf(track).catch(() => null),
@@ -372,7 +419,8 @@ if (!hasLock) {
   app.on('second-instance', showMainWindow);
 
   app.whenReady().then(() => {
-    protocol.handle(downloads.FILE_SCHEME, downloads.serveFile);
+    protocol.handle(downloads.FILE_SCHEME, (request) => new URL(request.url).hostname === 'karaoke'
+      ? karaoke.serve(request) : downloads.serveFile(request));
     allowAudioProcessing();
     createTray();
     createWindow();
@@ -382,6 +430,9 @@ if (!hasLock) {
 
 app.on('before-quit', () => {
   quitting = true;
+  video.close();
+  spotify.cancel();
+  karaoke.shutdown();
   miniPlayer.close();
   discord.destroy();
   tray?.destroy();

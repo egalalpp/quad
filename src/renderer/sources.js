@@ -30,6 +30,7 @@ class SourceSwitch {
   // Скачанное и свои плейлисты принадлежат Quad, а не сервису, поэтому видны при любом выборе.
   includes(provider) {
     const { value } = this;
+    if (provider === 'unified') return value === SourceSwitch.ALL || quadPlayer.services().length < 2;
     return value === SourceSwitch.ALL
       || value === provider
       || !quadPlayer.services().some(({ id }) => id === provider);

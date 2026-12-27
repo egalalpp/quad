@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://avatars.yandex.net https://*.sndcdn.com; media-src https://*.yandex.net quad-file: https://*.sndcdn.com https://*.soundcloud.cloud">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' quad-file:; img-src 'self' quad-file: https://avatars.yandex.net https://*.sndcdn.com; media-src https://*.yandex.net quad-file: https://*.sndcdn.com https://*.soundcloud.cloud">
   <title>Quad</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="intro.css">
@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="collections.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="listening.css">
 </head>
 <body class="on-home">
   <canvas class="app-ambient" id="app-ambient" width="192" height="192"></canvas>
@@ -43,6 +44,7 @@
     <button class="home-action home-action-main wave-start" id="wave-start">Запустить волну</button>
     <div class="wave-sources" id="wave-sources" aria-label="Откуда брать треки" hidden></div>
     <div class="home-modes wave-modes" aria-label="Настроение волны">
+      <button class="home-mode" data-wave-mode="auto" data-tip="Подстраивается под твой вкус и время суток">Авто</button>
       <button class="home-mode" data-wave-mode="familiar">Любимое</button>
       <button class="home-mode" data-wave-mode="mix">Микс</button>
       <button class="home-mode" data-wave-mode="discover">Новое</button>
@@ -175,6 +177,13 @@
         <span>Медиатека</span>
       </button>
 
+      <button class="nav-item" data-view="stats" data-title="Статистика">
+        <svg class="nav-icon" viewBox="0 0 18 18">
+          <path pathLength="1" d="M3 14v-4M7 14V4M11 14V7M15 14V2"/>
+        </svg>
+        <span>Статистика</span>
+      </button>
+
       <button class="nav-item" data-view="settings" data-title="Настройки">
         <svg class="nav-icon" viewBox="0 0 18 18">
           <path pathLength="1" d="M3 5.5h12"/>
@@ -225,9 +234,47 @@
           <div class="search-results" id="search-results" hidden></div>
         </section>
 
+        <section class="view" id="view-stats">
+          <div class="stats-toolbar">
+            <div class="stats-tabs" id="stats-tabs">
+              <button data-tab="summary">Обзор</button>
+              <button data-tab="tops">Топы</button>
+              <button data-tab="patterns">Привычки</button>
+              <button data-tab="history">История</button>
+            </div>
+            <div class="stats-period">
+              <button id="period-prev" aria-label="Предыдущий период">‹</button>
+              <select id="stats-period" aria-label="Период">
+                <option value="month">Месяц</option>
+                <option value="week">7 дней</option>
+                <option value="days">30 дней</option>
+                <option value="year">Год</option>
+                <option value="all">Всё время</option>
+              </select>
+              <button id="period-next" aria-label="Следующий период">›</button>
+              <button id="stats-refresh" aria-label="Обновить статистику" data-tip="Обновить">↻</button>
+            </div>
+          </div>
+          <div class="stats-filters">
+            <span id="stats-range"></span>
+            <select id="stats-source" aria-label="Музыкальный сервис"></select>
+            <select id="stats-origin" aria-label="Откуда включили трек"></select>
+          </div>
+          <div id="stats-report" aria-live="polite"></div>
+        </section>
+
         <section class="view" id="view-settings">
           <div class="settings">
             <section class="look" id="look"></section>
+
+            <section>
+              <div class="setting-head">
+                <h2 class="setting-title">Плавный переход</h2>
+                <output id="fade-label" for="crossfade"></output>
+              </div>
+              <input id="crossfade" type="range" min="0" max="12" step="1" aria-label="Длительность кроссфейда в секундах">
+              <p class="muted">В конце трека следующий плавно набирает громкость. Для отрывков и видео переход выключен.</p>
+            </section>
 
             <section>
               <div class="setting-head">
@@ -236,6 +283,38 @@
               </div>
               <svg class="eq-curve" id="eq-curve" viewBox="0 0 800 220" role="img" aria-label="Кривая эквалайзера"></svg>
               <div class="eq-presets" id="eq-presets"></div>
+            </section>
+
+            <section>
+              <div class="setting-head">
+                <h2 class="setting-title">История и обучение волны</h2>
+                <button class="toggle" id="history-toggle" role="switch" aria-label="Сохранять историю и обучать волну"></button>
+              </div>
+              <p class="muted">Quad запоминает прослушивания, время, лайки, пропуски и перемотки на этом устройстве. Если выключить, новые данные не пишутся, волна использует лайки и скрытые треки.</p>
+              <button id="history-clear" class="link">Очистить статистику, историю и профиль вкуса</button>
+            </section>
+
+            <section>
+              <div class="setting-head">
+                <h2 class="setting-title">Quad Voice (beta)</h2>
+                <button class="toggle" id="karaoke-toggle" role="switch" aria-label="Quad Voice (beta)" aria-checked="false" disabled></button>
+              </div>
+              <p class="muted">При включении Quad загрузит нейросеть Inst Main (52,8 МБ). Открой локальный или скачанный трек, чтобы отделить вокал на компьютере. Это может занять несколько минут. Часть вокала может остаться.</p>
+              <div id="voice-model" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <g class="voice-weight">
+                    <path d="M2 12h3m3 0h8m3 0h3M3 9v6m18-6v6"/>
+                    <rect x="5" y="6" width="3" height="12" rx="1"/>
+                    <rect x="16" y="6" width="3" height="12" rx="1"/>
+                  </g>
+                  <path class="voice-check" pathLength="1" d="m5 12 4.5 4.5L19 7"/>
+                </svg>
+                <span id="voice-status" role="status"></span>
+                <progress id="voice-bar" max="100" aria-label="Загрузка модели Quad Voice (beta)"></progress>
+                <span id="voice-size"></span>
+                <button id="voice-retry" class="link" hidden>Повторить</button>
+              </div>
+              <button id="karaoke-clear" class="link" hidden>Удалить модель и минусовки</button>
             </section>
 
             <section>
@@ -260,10 +339,11 @@
               <div class="playlist-list" id="playlist-list"></div>
             </section>
 
-            <section>
-              <div class="setting-head"><h2 class="setting-title">Скрытые треки</h2></div>
-              <div class="playlist-list" id="hidden-list"></div>
-            </section>
+            <button type="button" class="setting-head" id="dislikes-open" aria-controls="view-dislikes">
+              <span class="setting-title">Не понравились</span>
+              <span id="dislikes-count" class="muted"></span>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+            </button>
 
             <section id="discord-section">
               <div class="setting-head">
@@ -291,6 +371,16 @@
           </div>
         </section>
 
+        <section class="view" id="view-dislikes" aria-label="Не понравились">
+          <div class="setting-head">
+            <button class="hero-back" id="dislikes-back">‹ Настройки</button>
+            <span class="muted" id="dislikes-total" role="status"></span>
+          </div>
+          <input class="text-field" id="dislikes-filter" type="search" placeholder="Трек или артист" aria-label="Поиск по скрытым трекам" autocomplete="off" spellcheck="false">
+          <div class="playlist-list" id="hidden-list"></div>
+          <button class="link" id="dislikes-more" hidden>Ещё</button>
+        </section>
+
         <section class="view" id="view-entity">
           <div id="entity-page"></div>
         </section>
@@ -302,6 +392,7 @@
 
         <section class="view" id="view-accounts">
           <ul class="rows" id="account-rows"></ul>
+          <div id="connections"></div>
           <button class="link" id="replay-intro">Показать заставку</button>
         </section>
       </div>
@@ -373,6 +464,14 @@
     <button class="page-close" id="page-close" aria-label="Закрыть страницу трека">
       <svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg>
     </button>
+    <div id="karaoke" hidden>
+      <button class="row-action" id="karaoke-run" title="Отделить вокал на этом компьютере">Quad Voice (beta)</button>
+      <span class="muted" id="karaoke-progress" aria-live="polite"></span>
+      <label id="karaoke-mix" hidden>Вокал
+        <input type="range" min="0" max="100" step="1" value="0" id="karaoke-level">
+        <output for="karaoke-level" id="karaoke-percent">0%</output>
+      </label>
+    </div>
 
     <div class="page-info" id="page-info">
       <div class="page-cover-frame" id="page-cover-frame">
@@ -493,7 +592,10 @@
   </template>
 
   <script src="app.js"></script>
+  <script src="audio-engine.js"></script>
+  <script src="listening.js"></script>
   <script src="music.js"></script>
+  <script src="connections.js"></script>
   <script src="strings-scene.js"></script>
   <script src="sources.js"></script>
   <script src="track-list.js"></script>
@@ -508,6 +610,8 @@
   <script src="layout.js"></script>
   <script src="appearance.js"></script>
   <script src="settings.js"></script>
+  <script src="stats.js"></script>
+  <script src="karaoke.js"></script>
   <script src="drop-detector.js"></script>
   <script src="wave-fx.js"></script>
   <script src="backdrop.js"></script>

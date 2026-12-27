@@ -5,6 +5,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { buildTag, withoutExistingTag } = require('./id3');
+const files = require('./providers/files');
 
 const id = 'downloads';
 const FILE_SCHEME = 'quad-file';
@@ -98,11 +99,34 @@ async function localStream(provider, trackId) {
   return { url: `${FILE_SCHEME}://track/${parts}`, preview: false, quality: 'файл на диске', local: true };
 }
 
-// Отдаёт только файлы из списка скачанных, по номеру трека, а не по пути.
+// Только записи индекса. Путь из URL никогда не открывается напрямую.
 // Плеер перематывает запросами с диапазоном байтов, поэтому они разбираются здесь.
 async function serveFile(request) {
-  const [provider, trackId] = new URL(request.url).pathname.slice(1).split('/').map(decodeURIComponent);
-  const record = await recordOf(provider, trackId);
+  const { hostname, pathname } = new URL(request.url);
+  if (hostname === 'art') {
+    const key = pathname.slice(1);
+    if (!/^[\da-f]{32}$/.test(key)) return new Response(null, { status: 404 });
+    const entry = await files.record(key);
+    const headers = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
+    if (entry?.picture) {
+      const { offset, size, type } = entry.picture;
+      const stream = createReadStream(entry.file, { start: offset, end: offset + size - 1 });
+      return new Response(Readable.toWeb(stream), {
+        headers: { ...headers, 'Content-Type': type, 'Content-Length': String(size) },
+      });
+    }
+    // У треков без рисунка остаётся узнаваемая обложка, в том числе на стене.
+    const hue = parseInt(key.slice(0, 4), 16) % 360;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">'
+      + '<defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(' + hue + ',42%,43%)"/>'
+      + '<stop offset="1" stop-color="#121319"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/>'
+      + '<g fill="none" stroke="white" opacity=".8"><circle cx="100" cy="100" r="52"/><circle cx="100" cy="100" r="45"/>'
+      + '<rect x="88" y="88" width="24" height="24" transform="rotate(15 100 100)"/></g></svg>';
+    return new Response(svg, { headers: { ...headers, 'Content-Type': 'image/svg+xml' } });
+  }
+  if (hostname !== 'track') return new Response(null, { status: 404 });
+  const [provider, trackId] = pathname.slice(1).split('/').map(decodeURIComponent);
+  const record = provider === files.id ? await files.record(trackId) : await recordOf(provider, trackId);
   if (!record) return new Response(null, { status: 404 });
 
   const { size } = await fs.stat(record.file);
@@ -117,9 +141,9 @@ async function serveFile(request) {
     'Accept-Ranges': 'bytes',
     'Access-Control-Allow-Origin': '*',
     'Content-Length': String(end - start + 1),
-    'Content-Type': 'audio/mpeg',
+    'Content-Type': record.type ?? 'audio/mpeg',
   };
-  if (start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
   if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
 
   return new Response(Readable.toWeb(createReadStream(record.file, { start, end })), {
@@ -210,6 +234,7 @@ module.exports = {
   openFolder,
   save,
   isSaved,
+  recordOf,
   library,
   collection,
   adopt,

@@ -21,14 +21,17 @@
   const SKIP_BROKEN_AFTER = 1200;
   const MAX_BROKEN_IN_ROW = 5;
 
-  const audio = new Audio();
-  audio.crossOrigin = 'anonymous';
-
-  // Молчаливый плеер качает начало следующего трека: основной потом берёт уже скачанное.
-  const warmAudio = new Audio();
-  warmAudio.crossOrigin = 'anonymous';
-  warmAudio.preload = 'auto';
-  warmAudio.muted = true;
+  const audio = new QuadAudio();
+  quadListening.attach(audio);
+  const fade = document.getElementById('crossfade');
+  const fadeLabel = document.getElementById('fade-label');
+  fade.value = localStorage.getItem('quad.crossfade') ?? '4';
+  const showFade = () => {
+    fadeLabel.textContent = fade.valueAsNumber ? fade.value + ' с' : 'Выключен';
+    localStorage.setItem('quad.crossfade', fade.value);
+  };
+  fade.addEventListener('input', showFade);
+  showFade();
 
   const queueEmpty = document.getElementById('queue-empty');
   const queueList = document.getElementById('queue-list');
@@ -62,6 +65,8 @@
   let accounts = [];
   let queue = [];
   let queueIndex = -1;
+  const pages = new WeakMap();
+  const pendingPages = new WeakSet();
 
   // «Играть следующим» живёт отдельно: очередь это тот же массив, что и открытый список,
   // поэтому вставлять в неё нельзя. Трек из этого списка играет мимо очереди, не сдвигая её.
@@ -76,10 +81,16 @@
   let prepared = null;
   let prepareTimer = 0;
   let brokenInRow = 0;
+  let loading = false;
+  let restored = false;
+  let origin = 'library';
+  let userSkipped = false;
+  let dirtyQueue = false;
+  let saveQueued = false;
 
   const trackKey = (track) => `${track.provider}:${track.id}`;
   const currentTrack = () => detour ?? queue[queueIndex] ?? null;
-  const hasAccount = () => accounts.some((account) => account.connected);
+  const hasAccount = () => accounts.some((account) => account.connected && !account.transfer);
 
   function formatTime(seconds) {
     const total = Math.floor(seconds);
@@ -148,6 +159,10 @@
   /* Аккаунты */
 
   async function toggleAccount(account) {
+    if (['spotify', 'youtube', 'files'].includes(account.id)) {
+      quadConnections.focus(account.id);
+      return;
+    }
     if (account.connected) {
       await music.disconnect(account.id);
       await refreshAccounts();
@@ -160,14 +175,16 @@
     const parts = [account.account ?? 'подключено'];
     if (account.hasSubscription === false) parts.push('без Плюса');
 
-    const status = element('span', 'status', account.connected ? parts.join(' · ') : 'не подключено');
+    const status = element('span', 'status', account.planned ? 'в планах' : account.transfer ? 'перенос плейлистов'
+      : account.connected ? parts.join(' · ') : 'не подключено');
     status.classList.toggle('is-on', account.connected);
     status.dataset.accountStatus = account.id;
 
     const end = element('span', 'row-end');
     end.append(status);
     if (!account.planned) {
-      const action = element('button', 'row-action', account.connected ? 'Выйти' : 'Подключить');
+      const action = element('button', 'row-action', ['spotify', 'youtube', 'files'].includes(account.id)
+        ? 'Настроить' : account.connected ? 'Выйти' : 'Подключить');
       action.dataset.accountAction = account.id;
       action.addEventListener('click', () => toggleAccount(account));
       end.append(action);
@@ -185,7 +202,7 @@
         ?.classList.toggle('is-connected', account.connected);
     }
 
-    const connected = accounts.find((account) => account.connected);
+    const connected = accounts.find((account) => account.connected && !account.transfer);
     const accountName = connected?.account ?? null;
     navAvatar.classList.toggle('is-connected', accountName !== null);
     navInitial.textContent = accountName?.charAt(0).toUpperCase() ?? '';
@@ -209,6 +226,11 @@
 
   document.querySelectorAll('.service').forEach((button) => {
     button.addEventListener('click', async () => {
+      if (['spotify', 'youtube', 'files'].includes(button.dataset.provider)) {
+        laterButton.click();
+        quadConnections.focus(button.dataset.provider);
+        return;
+      }
       if (button.classList.contains('is-connected')) return;
       if (accounts.find((account) => account.id === button.dataset.provider)?.planned) {
         connectNote.textContent = `Подключение ${button.dataset.service} пока не готово`;
@@ -234,7 +256,7 @@
   }
 
   // Строка не кнопка: внутри неё свои кнопки, а вложенные кнопки в HTML запрещены.
-  function createRow(track, index, tracks, { onRemove } = {}) {
+  function createRow(track, index, tracks, { onRemove, source } = {}) {
     const row = element('div', 'track-row');
     row.tabIndex = 0;
     row.setAttribute('role', 'button');
@@ -265,9 +287,14 @@
     renderArtistLinks(artist, track);
 
     const text = element('span', 'track-text');
-    text.append(element('span', 'track-title', track.title), artist);
+    const title = element('span', 'track-title', track.title);
+    if (quadPlayer.services().length > 1 || track.provider === 'youtube' || track.provider === 'files') {
+      title.append(element('span', 'track-origin', track.format ?? track.providerName));
+    }
+    text.append(title, artist);
 
     const like = rowAction('like-button row-like', 'Мне нравится', 'heart-icon');
+    like.hidden = track.canLike === false;
     like.classList.toggle('is-liked', quadPlayer.isLiked(track));
 
     const wave = rowAction('row-wave', 'Волна по этому треку', 'wave-icon');
@@ -296,12 +323,12 @@
     );
 
     row.addEventListener('click', (event) => {
-      if (!event.target.closest('.row-actions, .artist-link, .album-link')) play(tracks, index);
+      if (!event.target.closest('.row-actions, .artist-link, .album-link')) play(tracks, index, source);
     });
     row.addEventListener('keydown', (event) => {
       if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
-        play(tracks, index);
+        play(tracks, index, source);
       }
     });
 
@@ -348,6 +375,54 @@
     return element('li', 'queue-heading', text);
   }
 
+  function rememberQueue(dirty = false) {
+    dirtyQueue ||= dirty;
+    if (saveQueued) return;
+    saveQueued = true;
+    queueMicrotask(() => {
+      saveQueued = false;
+      quadListening.save(queue, {
+        queueIndex, upNext, detour, movedKeys: [...movedKeys], origin,
+        continuation: pages.get(queue)?.cursor,
+        wave: window.quadWave?.snapshot?.(), mix: Boolean(window.quadMix?.active()),
+      }, dirtyQueue);
+      dirtyQueue = false;
+    });
+  }
+
+  // Догружаем страницы и после ухода со страницы альбома или перезапуска.
+  // Пока исходный список открыт, он сам обновляет и порядок, и видимые строки.
+  function registerPages(list, cursor, loadVisible) {
+    if (cursor?.offset != null) pages.set(list, { cursor, loadVisible });
+    else pages.delete(list);
+  }
+
+  async function continueQueue() {
+    const list = queue;
+    const state = pages.get(list);
+    if (restored || !state || list.length - queueIndex >= 12 || pendingPages.has(list)) return;
+    if (state.loadVisible?.()) return;
+    pendingPages.add(list);
+    try {
+      let next = state.cursor;
+      while (next && list === queue) {
+        const page = await music.collection(next.provider, next.id, next.offset);
+        if (list !== queue) return;
+        const more = next.shuffle ? shuffled(page.tracks) : page.tracks;
+        next = page.nextOffset == null ? null : { ...next, offset: page.nextOffset };
+        registerPages(list, next);
+        list.push(...more);
+        if (more.length) break;
+      }
+      if (list === queue) renderQueue();
+    } catch {
+      if (list === queue) showToast('Не удалось продолжить очередь', { label: 'Повторить', run: continueQueue });
+    } finally {
+      pendingPages.delete(list);
+    }
+  }
+  document.addEventListener('quad:track', continueQueue);
+
   function renderQueue() {
     const planned = upNext.map((track, position) => queueEntry(
       track,
@@ -379,6 +454,7 @@
     renderControls();
     schedulePrepare();
     sendMiniQueue();
+    rememberQueue();
   }
 
   // Трек, поставленный следующим из самой очереди, не должен потом сыграть второй раз.
@@ -395,6 +471,7 @@
     }
     if (queue.slice(queueIndex + 1).some((item) => trackKey(item) === key)) movedKeys.add(key);
     upNext.push(track);
+    quadListening.action('next', track);
     renderQueue();
     showToast(`Следующим: ${track.title}`);
   }
@@ -428,7 +505,7 @@
 
   function renderControls() {
     const hasTrack = currentTrack() !== null;
-    playButton.disabled = !hasTrack;
+    playButton.disabled = !hasTrack || loading;
     prevButton.disabled = !hasTrack;
     shareButton.disabled = !hasTrack;
     nextButton.disabled = upNext.length === 0 && upcomingIndex() >= queue.length;
@@ -477,6 +554,10 @@
 
   function renderArtistLinks(box, track, note) {
     box.replaceChildren();
+    if (track.provider === 'youtube') {
+      box.append(textLink('artist-link', track.artists + ' · YouTube Music ↗', () => music.openProvider(track.page)));
+      return;
+    }
     track.artistList.forEach((artist, index) => {
       if (index > 0) box.append(', ');
       box.append(textLink('artist-link', artist.name, () => quadEntity.open({
@@ -558,10 +639,14 @@
   // Волна учится на том, что дослушали, а что пропустили.
   function reportListen(finished) {
     if (!listening) return;
-    const duration = Number.isFinite(audio.duration) ? audio.duration : listening.durationMs / 1000;
+    const signals = quadListening.signals();
+    const duration = signals.duration || listening.durationMs / 1000;
+    quadListening.finish(finished, userSkipped);
     document.dispatchEvent(new CustomEvent('quad:listen', {
-      detail: { track: listening, played: audio.currentTime, duration, finished },
+      detail: { track: listening, played: signals.ms / 1000, duration, finished, signals,
+        explicitSkip: userSkipped, preview: currentStream?.preview },
     }));
+    userSkipped = false;
     listening = null;
   }
 
@@ -572,7 +657,7 @@
 
   async function prepareNext() {
     const track = nextTrack();
-    if (!track || !currentStream) return;
+    if (!track || !currentStream || audio.tail || audio.blending || audio.video || track.provider === 'youtube') return;
     const key = trackKey(track);
     if (prepared?.key === key && isFresh(prepared)) return;
 
@@ -581,7 +666,7 @@
       const stream = await music.stream(track.provider, track.id);
       if (request !== playRequest || nextTrack() !== track) return;
       prepared = { key, stream, at: Date.now() };
-      warmAudio.src = stream.url;
+      audio.preload(stream);
       if (track.coverLarge) new Image().src = track.coverLarge;
     } catch {
       // Ссылка запросится как обычно, в момент переключения.
@@ -603,9 +688,26 @@
     return ready?.key === trackKey(track) && isFresh(ready) ? ready.stream : null;
   }
 
-  function releaseWarmAudio() {
-    warmAudio.removeAttribute('src');
-    warmAudio.load();
+  function tryBlend() {
+    if (audio.karaoke || audio.active.seeking) return;
+    const seconds = fade.valueAsNumber;
+    const track = nextTrack();
+    const ready = prepared;
+    if (!track || !seconds || !ready || !isFresh(ready) || ready.key !== trackKey(track)
+      || ready.stream.preview || currentStream?.preview || !listening || loading || audio.paused
+      || !Number.isFinite(audio.duration) || audio.duration - audio.currentTime > Math.min(seconds, audio.duration / 2)) return;
+    const request = playRequest;
+    audio.blend(ready.stream,
+      () => request === playRequest && nextTrack() === track && prepared === ready && fade.valueAsNumber > 0,
+      () => {
+        prepared = null;
+        if (upNext.length) detour = upNext.shift();
+        else {
+          detour = null;
+          queueIndex = upcomingIndex();
+        }
+        startTrack(track, ready.stream);
+      });
   }
 
   function skipBroken(request) {
@@ -619,16 +721,19 @@
     }, SKIP_BROKEN_AFTER);
   }
 
-  async function startTrack(track) {
-    reportListen(false);
+  async function startTrack(track, blended = null, position = 0) {
+    if (!track) return;
+    reportListen(Boolean(blended));
+    quadListening.reset();
+    restored = false;
     playRequest += 1;
     const request = playRequest;
-
-    currentStream = null;
-    audio.pause();
-    showProgress(0);
+    currentStream = blended;
+    loading = !blended;
+    if (!blended) audio.hold(position, track.durationMs / 1000);
+    showProgress(position && track.durationMs ? position * 100000 / track.durationMs : 0);
     seekDot.hidden = false;
-    time.textContent = '0:00';
+    time.textContent = formatTime(position);
     renderNowPlaying(track);
     renderQueue();
     markCurrentRow();
@@ -636,16 +741,22 @@
     updateMediaSession(track);
     document.dispatchEvent(new CustomEvent('quad:track'));
 
+    if (blended) {
+      listening = track;
+      brokenInRow = 0;
+      if (audio.tail) schedulePrepare();
+      return;
+    }
+
     const open = async (stream) => {
       if (request !== playRequest) return;
       currentStream = stream;
       if (stream.preview) renderNowPlaying(track, 'отрывок');
       document.dispatchEvent(new CustomEvent('quad:track'));
-      audio.src = stream.url;
-      await audio.play();
+      await audio.open(stream, position, track.durationMs / 1000);
+      if (request !== playRequest) return;
       listening = track;
       brokenInRow = 0;
-      releaseWarmAudio();
       schedulePrepare();
     };
     const ask = () => music.stream(track.provider, track.id);
@@ -660,8 +771,15 @@
     } catch (error) {
       // AbortError значит, что пользователь уже включил другой трек.
       if (request === playRequest && error.name !== 'AbortError') {
+        currentStream = null;
+        audio.hold(position, track.durationMs / 1000);
         renderNowPlaying(track, 'не удалось включить');
         skipBroken(request);
+      }
+    } finally {
+      if (request === playRequest) {
+        loading = false;
+        renderControls();
       }
     }
   }
@@ -672,7 +790,9 @@
     return startTrack(queue[index]);
   }
 
-  function play(tracks, index) {
+  function play(tracks, index, source = document.body.dataset.view || 'home') {
+    if (!tracks[index]) return;
+    origin = source;
     queue = tracks;
     movedKeys = new Set();
     playAt(index);
@@ -697,11 +817,13 @@
       const index = queue.indexOf(anchor);
       if (index >= 0) queueIndex = index;
       renderQueue();
+      rememberQueue(true);
     }
     return result;
   }
 
-  function playNext() {
+  function playNext(event) {
+    userSkipped = Boolean(event && listening && (upNext.length > 0 || upcomingIndex() < queue.length));
     if (upNext.length > 0) {
       detour = upNext.shift();
       startTrack(detour);
@@ -720,8 +842,9 @@
   }
 
   function togglePlay() {
-    if (!currentTrack()) return;
-    if (audio.paused) audio.play();
+    if (!currentTrack() || loading) return;
+    if (audio.held || !currentStream || (!listening && audio.paused)) startTrack(currentTrack(), null, audio.held ? audio.currentTime : 0);
+    else if (audio.paused) audio.play().catch(() => showToast('Не удалось продолжить'));
     else audio.pause();
   }
 
@@ -737,8 +860,21 @@
     showProgress((audio.currentTime / audio.duration) * 100);
     time.textContent = formatTime(audio.currentTime);
     if (audio.duration - audio.currentTime < PREPARE_BEFORE_END) schedulePrepare();
+    tryBlend();
+  });
+  audio.addEventListener('error', () => {
+    if (!loading && currentTrack()) {
+      const track = currentTrack();
+      if (audio.held && track.provider === 'youtube') {
+        showToast('Видео не удалось воспроизвести в Quad', {
+          label: 'YouTube Music ↗', run: () => music.openProvider(track.page),
+        });
+      } else showToast('Не удалось воспроизвести трек');
+      renderControls();
+    }
   });
   audio.addEventListener('play', renderControls);
+  audio.addEventListener('blended', schedulePrepare);
   audio.addEventListener('pause', renderControls);
   audio.addEventListener('ended', () => {
     reportListen(true);
@@ -771,8 +907,8 @@
     }
   });
 
-  navigator.mediaSession.setActionHandler('play', togglePlay);
-  navigator.mediaSession.setActionHandler('pause', togglePlay);
+  navigator.mediaSession.setActionHandler('play', () => { if (audio.paused) togglePlay(); });
+  navigator.mediaSession.setActionHandler('pause', () => audio.pause());
   navigator.mediaSession.setActionHandler('nexttrack', playNext);
   navigator.mediaSession.setActionHandler('previoustrack', playPrevious);
 
@@ -871,7 +1007,7 @@
   miniButton.addEventListener('click', () => setMini(!miniOn));
   music.onMiniCommand(async (command, value) => {
     if (command === 'toggle') togglePlay();
-    else if (command === 'next') playNext();
+    else if (command === 'next') playNext(true);
     else if (command === 'prev') playPrevious();
     else if (command === 'toggle-mini') setMini(!miniOn);
     else if (command === 'mini-width' && Number.isFinite(value)) {
@@ -907,12 +1043,16 @@
       window.quadWave?.setMode?.(value);
     } else if (command === 'play-tracks' && Array.isArray(value?.tracks) && value.tracks.length > 0) {
       const list = value.shuffle ? shuffled(value.tracks) : value.tracks;
+      if (value.continuation) registerPages(list, { ...value.continuation, shuffle: Boolean(value.shuffle) });
       const startIndex = value.shuffle ? 0 : Math.max(0, Math.min(list.length - 1, value.index ?? 0));
-      play(list, startIndex);
+      play(list, startIndex, 'mini');
     } else if (command === 'play-collection' && value?.provider && value?.id) {
       try {
         const page = await music.collection(value.provider, value.id, 0);
-        if (page.tracks?.length > 0) play(page.tracks, 0);
+        if (page.tracks?.length > 0) {
+          registerPages(page.tracks, { provider: value.provider, id: value.id, offset: page.nextOffset });
+          play(page.tracks, 0, 'mini');
+        }
       } catch {
         showToast('Не удалось открыть коллекцию');
       }
@@ -929,12 +1069,41 @@
   });
   if (localStorage.getItem(MINI_KEY) === '1') setMini(true);
 
+  async function restoreSession() {
+    const saved = await quadListening.restore();
+    if (!saved || playRequest || currentTrack()) return;
+    ({ queue, queueIndex, upNext, detour, origin } = saved);
+    movedKeys = new Set(saved.movedKeys);
+    registerPages(queue, saved.continuation);
+    restored = true;
+    if (saved.wave) quadWave.restore(queue, saved.wave);
+    if (saved.mix) quadMix.restore(queue);
+    const track = currentTrack();
+    const duration = track.durationMs / 1000;
+    const position = duration && saved.time >= duration - 0.4 ? 0 : saved.time;
+    audio.hold(position, duration);
+    renderNowPlaying(track);
+    showProgress(duration ? 100 * position / duration : 0);
+    seekDot.hidden = false;
+    time.textContent = formatTime(position);
+    renderQueue();
+    markCurrentRow();
+    updateMediaSession(track);
+    document.dispatchEvent(new CustomEvent('quad:track'));
+  }
+
   window.quadPlayer = {
     audio,
+    refreshAccounts,
+    restoring: () => restored,
+    origin: () => detour ? 'upNext' : window.quadWave?.isActive() ? 'wave' : window.quadMix?.active() ? 'mix' : origin,
+    rememberQueue,
+    registerPages,
     addNext,
     adoptQueue,
     albumLink,
-    connectedAccount: () => accounts.find((account) => account.connected),
+    connectedAccount: () => accounts.find((account) => account.connected && !account.transfer),
+    account: (id) => accounts.find((account) => account.id === id),
     createRow,
     currentTrack,
     currentStream: () => currentStream,
@@ -949,11 +1118,12 @@
     renderArtistLinks,
     renderQueue,
     reorderQueue,
-    services: () => accounts.filter((account) => account.connected),
+    services: () => accounts.filter((account) => account.connected && !account.transfer),
     showToast,
     shuffled,
   };
 
   // Только после загрузки всех скриптов, иначе ответ может прийти раньше, чем они подпишутся на событие.
   document.addEventListener('DOMContentLoaded', refreshAccounts);
+  document.addEventListener('DOMContentLoaded', () => restoreSession().catch(quadListening.warn));
 })();

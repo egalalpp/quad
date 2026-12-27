@@ -344,8 +344,10 @@
       }
       playBtn.disabled = false;
       shuffleBtn.disabled = false;
-      playBtn.addEventListener('click', () => window.mini.command('play-tracks', { tracks, index: 0, shuffle: false }));
-      shuffleBtn.addEventListener('click', () => window.mini.command('play-tracks', { tracks, index: 0, shuffle: true }));
+      const continuation = { provider: collection.provider, id, offset: page.nextOffset };
+      const start = (index, shuffle) => window.mini.command('play-tracks', { tracks, index, shuffle, continuation });
+      playBtn.addEventListener('click', () => start(0, false));
+      shuffleBtn.addEventListener('click', () => start(0, true));
 
       listWrap.replaceChildren(...tracks.slice(0, 60).map((track, index) => {
         const row = el('button', 'item');
@@ -353,7 +355,7 @@
         text.append(el('div', 'item-title', track.title), el('div', 'item-sub', track.artists));
         const dur = el('span', 'item-right', formatTime((track.durationMs ?? 0) / 1000));
         row.append(makeThumb(track.cover), text, dur);
-        row.addEventListener('click', () => window.mini.command('play-tracks', { tracks, index, shuffle: false }));
+        row.addEventListener('click', () => start(index, false));
         return row;
       }));
     } catch {
@@ -378,7 +380,7 @@
       const text = el('span', 'item-text');
       text.append(
         el('div', 'item-title', collection.title),
-        el('div', 'item-sub', `${collection.count ?? 0} треков`),
+        el('div', 'item-sub', collection.subtitle ?? `${collection.count ?? 0} треков`),
       );
       const play = el('button', 'item-action is-play');
       play.title = 'Слушать';

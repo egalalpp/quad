@@ -31,6 +31,7 @@
       row.classList.toggle('is-added', hasTrack(playlist, menuTrack));
       row.addEventListener('click', async () => {
         await music.togglePlaylistTrack(playlist.id, menuTrack);
+        if (!hasTrack(playlist, menuTrack)) added(menuTrack);
         document.dispatchEvent(new CustomEvent('quad:library-changed'));
         render();
       });
@@ -58,6 +59,11 @@
     input.focus();
   }
 
+  function added(track) {
+    quadListening.action('add', track);
+    if (quadListening.enabled()) music.waveEvent(track, 'add');
+  }
+
   playerButtons.forEach((button) => {
     button.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -72,6 +78,7 @@
 
     const playlist = await music.createPlaylist(title);
     await music.togglePlaylistTrack(playlist.id, menuTrack);
+    added(menuTrack);
     input.value = '';
     document.dispatchEvent(new CustomEvent('quad:library-changed'));
     render();
@@ -81,7 +88,7 @@
 
   document.addEventListener('click', (event) => {
     const button = event.target.closest('.row-add');
-    if (button) open(button, button.closest('.track-row').quadTrack);
+    if (button) open(button, button.quadTrack ?? button.closest('.track-row').quadTrack);
     else close();
   });
 

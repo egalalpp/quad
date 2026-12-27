@@ -58,9 +58,11 @@ class TrackList {
     this.suppressClick = false;
     if (reorderable) this.enableDrag();
 
-    this.playButton.addEventListener('click', () => quadPlayer.play(this.tracks, 0));
+    this.playButton.addEventListener('click', () => quadPlayer.play(this.tracks, 0, this.origin()));
     this.shuffleButton.addEventListener('click', () => {
-      quadPlayer.play(quadPlayer.shuffled(this.tracks), 0);
+      const list = quadPlayer.shuffled(this.tracks);
+      quadPlayer.registerPages(list, this.cursor(true));
+      quadPlayer.play(list, 0, this.origin());
     });
     this.scroller.addEventListener('scroll', () => {
       if (root.offsetParent === null) return;
@@ -77,6 +79,16 @@ class TrackList {
       this.clearRows();
       this.requestWindow();
     });
+  }
+
+  origin() {
+    if (this.collection?.provider === 'quad') return 'playlist';
+    return this.root.id === 'entity-page' ? 'entity' : 'library';
+  }
+
+  cursor(shuffle) {
+    const { provider, id, collectionId } = this.collection;
+    return { provider, id: collectionId ?? id, offset: this.nextOffset, shuffle };
   }
 
   clearRows() {
@@ -97,7 +109,9 @@ class TrackList {
   }
 
   createItem(index) {
-    const item = quadPlayer.createRow(this.tracks[index], index, this.tracks, { onRemove: this.onRemove });
+    const item = quadPlayer.createRow(this.tracks[index], index, this.tracks, {
+      onRemove: this.onRemove, source: this.origin(),
+    });
     item.dataset.index = index;
     if (this.drag) {
       if (this.tracks[index] === this.drag.track) {
@@ -237,19 +251,27 @@ class TrackList {
     this.loading = true;
     const { request, collection } = this;
     const id = collection.collectionId ?? collection.id;
+    let emptyPage = false;
 
     try {
       const page = await music.collection(collection.provider, id, this.nextOffset);
       if (request !== this.request) return;
+      if (page.failed?.length) quadPlayer.showToast('Сейчас недоступны · ' + page.failed.join(', '));
 
       const firstIndex = this.tracks.length;
+      emptyPage = page.tracks.length === 0;
       const moved = quadPlayer.reorderQueue(this.tracks, () => this.merge(page.tracks));
       this.nextOffset = page.nextOffset;
+      quadPlayer.registerPages(this.tracks, this.cursor(false), () => {
+        if (request !== this.request) return false;
+        this.loadMore();
+        return true;
+      });
       if (moved) this.resetRendered();
       this.renderWindow();
 
       if (firstIndex === 0 && !collection.cover) this.showMosaic();
-      if (this.tracks.length === 0 && collection.emptyText) {
+      if (this.tracks.length === 0 && this.nextOffset === null && collection.emptyText) {
         const note = document.createElement('li');
         note.className = 'tracks-empty';
         note.textContent = collection.emptyText;
@@ -260,9 +282,22 @@ class TrackList {
       quadPlayer.markCurrentRow();
       if (quadPlayer.currentTrack()) quadPlayer.renderQueue();
     } catch {
-      if (request === this.request) this.nextOffset = null;
+      if (request === this.request) {
+        const retry = this.nextOffset;
+        this.nextOffset = null;
+        quadPlayer.showToast('Не удалось загрузить треки', {
+          label: 'Повторить', run: () => {
+            if (request !== this.request) return;
+            this.nextOffset = retry;
+            this.loadMore();
+          },
+        });
+      }
     } finally {
-      if (request === this.request) this.loading = false;
+      if (request === this.request) {
+        this.loading = false;
+        if (emptyPage && this.nextOffset != null && this.nextOffset !== 0) this.loadMore();
+      }
     }
   }
 
