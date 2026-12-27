@@ -17,15 +17,13 @@
   let enabled = false;
   let ready = false;
   let task = null;
-  let stem = null;
-  let wet = null;
-  let node = null;
-  let startedAt = 0;
   let playing = null;
+  const player = new QuadVoicePlayer(audio);
 
   function available() {
     const track = quadPlayer.currentTrack();
-    return ready && track && track.provider !== 'youtube' && !quadPlayer.currentStream()?.preview
+    return ready && track && track.provider !== 'youtube' && track.provider !== 'spotify'
+      && !quadPlayer.currentStream()?.preview
       && (track.provider === 'files' || quadPlayer.currentStream()?.local || quadPlayer.isDownloaded(track));
   }
 
@@ -33,55 +31,34 @@
     toggle.classList.toggle('is-on', enabled);
     toggle.setAttribute('aria-checked', String(enabled));
     box.hidden = !available();
-    run.textContent = stem ? 'Оригинал' : task ? 'Отменить' : 'Quad Voice (beta)';
-    run.title = stem ? 'Вернуть исходное звучание' : task ? 'Остановить обработку' : 'Отделить вокал на этом компьютере';
-    mix.hidden = !stem;
+    run.textContent = task?.started ? 'Оригинал' : task ? 'Отменить' : 'Quad Voice (beta)';
+    run.title = task?.started ? 'Вернуть исходное звучание и остановить обработку'
+      : task ? 'Остановить обработку' : 'Отделить вокал на этом компьютере';
+    mix.hidden = !task?.started;
   }
 
   function volume() {
-    const value = Number(level.value) / 100;
     percent.textContent = level.value + '%';
-    const amount = node ? 1 - value : 0;
-    audio.dry.gain.setTargetAtTime(1 - amount, context.currentTime, 0.012);
-    wet?.gain.setTargetAtTime(audio.volume * amount, context.currentTime, 0.012);
-  }
-
-  function detach() {
-    if (node) {
-      node.onended = null;
-      node.stop();
-      node.disconnect();
-      node = null;
-    }
-    wet?.disconnect();
-    wet = null;
-    volume();
-  }
-
-  function sync() {
-    detach();
-    if (!stem || audio.paused || audio.currentTime >= stem.duration || !available()) return;
-    node = context.createBufferSource();
-    node.buffer = stem;
-    wet = context.createGain();
-    wet.gain.value = 0;
-    node.connect(wet).connect(audio.output);
-    startedAt = context.currentTime - audio.currentTime;
-    node.onended = detach;
-    node.start(context.currentTime, audio.currentTime);
-    volume();
+    player.mix(1 - Number(level.value) / 100);
   }
 
   async function stop() {
-    const running = Boolean(task || stem);
-    task?.abort();
+    const active = task;
     task = null;
-    stem = null;
-    audio.karaoke = false;
-    detach();
+    active?.controller.abort();
+    player.detach();
+    audio.voiceActive = false;
     progress.textContent = '';
+    progress.title = '';
     show();
-    if (running) await music.karaokeStop();
+    if (active) await music.karaokeStop(active.config?.id);
+  }
+
+  async function fail(active, error) {
+    if (task !== active) return;
+    await stop();
+    const reason = String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    showToast(reason.includes('onnxruntime') ? 'Не удалось запустить нейросеть Quad Voice (beta)' : reason);
   }
 
   async function decode(url, signal, target) {
@@ -92,65 +69,146 @@
     return target.decodeAudioData(buffer);
   }
 
-  async function prepare(track, signal) {
+  function unpack(pcm, rate) {
+    const values = new Int16Array(pcm);
+    const buffer = context.createBuffer(2, values.length / 2, rate);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    for (let i = 0; i < buffer.length; i++) {
+      left[i] = values[2 * i] / 32767;
+      right[i] = values[2 * i + 1] / 32767;
+    }
+    return buffer;
+  }
+
+  function position(active, ahead = 0) {
+    const seconds = Math.max(0, (audio.currentTime || 0) + (audio.paused ? 0 : ahead));
+    return Math.min(active.count - 1, Math.floor(seconds / active.step));
+  }
+
+  // Из кэша в память попадают только ближайшие к позиции прослушивания фрагменты.
+  function refresh(active) {
+    if (!active?.count || active !== task) return;
+    const index = position(active);
+    for (const i of active.buffers.keys()) {
+      if (i < index - 1 || i >= index + 4) active.buffers.delete(i);
+    }
+    for (let i = index; i < Math.min(active.count, index + 4); i++) {
+      if (!active.saved.has(i) || active.buffers.has(i) || active.reads.has(i)) continue;
+      active.reads.add(i);
+      music.karaokeRead(active.config.id, i).then((pcm) => {
+        if (active !== task) return;
+        active.reads.delete(i);
+        active.buffers.set(i, unpack(pcm, active.config.rate));
+        refresh(active);
+      }).catch((error) => fail(active, error));
+    }
+    if (!active.started && active.buffers.has(index)) {
+      active.started = true;
+      show();
+    }
+    if (!active.stalled) player.sync(active.buffers, index, active.step, active.count);
+  }
+
+  function updateProgress(active, backend) {
+    const { saved, count } = active;
+    const gpu = backend === 'dml';
+    const name = gpu ? 'GPU' : backend === 'cpu' ? 'CPU' : 'CPU · WASM';
+    progress.title = gpu ? 'Видеокарта · DirectML' : 'Процессор · ' + (backend === 'cpu' ? 'ONNX Runtime' : 'WebAssembly');
+    progress.textContent = saved.size === count ? '' : name + ' · ' + Math.floor(100 * saved.size / count) + '%';
+  }
+
+  function nextIndex(active) {
+    // Если трек играет, выбираем тот фрагмент, который понадобится к моменту готовности.
+    const current = position(active);
+    const first = active.saved.has(current) ? current : position(active, active.lead);
+    for (let i = 0; i < active.count; i++) {
+      const index = (first + i) % active.count;
+      if (!active.saved.has(index)) return index;
+    }
+    return -1;
+  }
+
+  async function prepare(track, active) {
+    const { signal } = active.controller;
     const config = await music.karaokeBegin(track.provider, track.id);
     signal.throwIfAborted();
-    if (config.url) return config.url;
+    active.config = config;
+    if (config.url) {
+      const buffer = await decode(config.url, signal, context);
+      signal.throwIfAborted();
+      active.step = buffer.duration;
+      active.count = 1;
+      active.buffers.set(0, buffer);
+      progress.textContent = '';
+      refresh(active);
+      return;
+    }
+
+    active.step = config.step / config.rate;
+    const countOf = (length) => Math.max(1, Math.ceil((length - config.overlap) / config.step));
+    if (config.length) {
+      active.saved = new Set(config.ready);
+      active.count = countOf(config.length);
+      progress.textContent = config.complete ? '' : 'Продолжаю обработку…';
+      refresh(active);
+      if (config.complete) return;
+    }
+
     progress.textContent = 'Читаю аудио…';
     const decoder = new OfflineAudioContext(2, 1, config.rate);
     const input = await decode(config.input, signal, decoder);
     signal.throwIfAborted();
     if (input.duration > 720) throw new Error('Quad Voice (beta) поддерживает треки до 12 минут');
+    active.count = countOf(input.length);
     const left = input.getChannelData(0);
     const right = input.numberOfChannels > 1 ? input.getChannelData(1) : left;
-    let offset = 0;
-    const block = (data) => {
-      const start = offset - config.trim;
+    const block = (data, index) => {
+      const start = index * config.step - config.trim;
       const frame = new Float32Array(config.chunk);
       frame.set(data.subarray(Math.max(0, start), start + config.chunk), Math.max(0, -start));
       return frame;
     };
-    while (offset < input.length) {
+    progress.textContent = 'Отделяю вокал…';
+    while (active.saved.size < active.count) {
       signal.throwIfAborted();
-      progress.textContent = 'Отделяю вокал · ' + Math.floor(100 * offset / input.length) + '%';
-      const response = await music.karaokeChunk({
-        id: config.id, offset, length: input.length, left: block(left), right: block(right),
+      const index = nextIndex(active);
+      const current = position(active);
+      const then = performance.now();
+      const { backend, pcm } = await music.karaokeChunk({
+        id: config.id, index, length: input.length, left: block(left, index), right: block(right, index),
+        listen: index >= current && index < current + 4,
       });
-      if (response.url) return response.url;
-      offset = response.offset;
+      signal.throwIfAborted();
+      active.lead = Math.min(20, (performance.now() - then) / 1000 + 0.12);
+      active.saved.add(index);
+      if (pcm) active.buffers.set(index, unpack(pcm, config.rate));
+      refresh(active);
+      updateProgress(active, backend);
+      if (active.saved.size < active.count && (audio.paused || active.saved.has(position(active, active.step)))) {
+        await new Promise((resolve) => setTimeout(resolve, 130));
+      }
     }
-    throw new Error('Обработка не завершилась');
   }
 
   run.onclick = async () => {
-    if (task || stem) { await stop(); return; }
+    if (task) { await stop(); return; }
     if (!available()) return;
     const track = quadPlayer.currentTrack();
     if (track.durationMs > 720000) { showToast('Quad Voice (beta) поддерживает треки до 12 минут'); return; }
-    task = new AbortController();
-    const { signal } = task;
+    const active = {
+      controller: new AbortController(), saved: new Set(), reads: new Set(), buffers: new Map(),
+      lead: 1.8, started: false, stalled: false,
+    };
+    task = active;
+    level.value = '0';
+    volume();
+    audio.stopBlend();
+    audio.voiceActive = true;
     progress.textContent = 'Подготовка модели…';
     show();
-    try {
-      const url = await prepare(track, signal);
-      signal.throwIfAborted();
-      progress.textContent = 'Готовлю минусовку…';
-      const buffer = await decode(url, signal, context);
-      signal.throwIfAborted();
-      stem = buffer;
-      task = null;
-      progress.textContent = '';
-      level.value = '0';
-      audio.stopBlend();
-      audio.karaoke = true;
-      show();
-      sync();
-    } catch (error) {
-      if (signal.aborted) return;
-      await stop();
-      const reason = String(error.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-      showToast(reason.includes('onnxruntime') ? 'Для Quad Voice (beta) нужно установить зависимости Quad' : reason);
-    }
+    try { await prepare(track, active); }
+    catch (error) { await fail(active, error); }
   };
 
   function displayModel(state) {
@@ -205,18 +263,26 @@
   };
 
   level.oninput = volume;
-  audio.addEventListener('volumechange', () => { if (node) volume(); });
+  audio.addEventListener('volumechange', () => { if (task) volume(); });
   for (const type of ['waiting', 'pause', 'seeking', 'ended', 'error']) {
-    audio.addEventListener(type, () => { if (node) detach(); });
+    audio.addEventListener(type, () => {
+      if (!task) return;
+      task.stalled = true;
+      player.detach();
+    });
   }
-  for (const type of ['playing', 'seeked']) audio.addEventListener(type, () => { if (stem) sync(); });
-  audio.addEventListener('timeupdate', () => {
-    if (node && Math.abs(context.currentTime - startedAt - audio.currentTime) > 0.08) sync();
-  });
+  for (const type of ['playing', 'seeked']) {
+    audio.addEventListener(type, () => {
+      if (!task) return;
+      task.stalled = false;
+      refresh(task);
+    });
+  }
+  audio.addEventListener('timeupdate', () => refresh(task));
   document.addEventListener('quad:track', () => {
     const track = quadPlayer.currentTrack();
     const key = track ? track.provider + ':' + track.id : '';
-    if (playing !== key && (task || stem)) stop();
+    if (task && (playing !== key || !available())) stop();
     playing = key;
     show();
   });

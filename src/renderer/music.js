@@ -689,7 +689,7 @@
   }
 
   function tryBlend() {
-    if (audio.karaoke || audio.active.seeking) return;
+    if (audio.voiceActive || audio.active.seeking) return;
     const seconds = fade.valueAsNumber;
     const track = nextTrack();
     const ready = prepared;

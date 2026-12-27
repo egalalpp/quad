@@ -1,12 +1,12 @@
 {
   "name": "quad",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Quad: вся музыка в одном плеере",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . Quad --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite --asar --asar.unpack=*.node \"--ignore=^/(dist|release|[.]cache|[.]github|scripts|video|test)\" \"--ignore=^/node_modules/onnxruntime-web/dist/.*([.]map$|[.]jsep[.])\" --win32metadata.FileDescription=Quad --win32metadata.ProductName=Quad --win32metadata.CompanyName=Quad",
+    "package": "electron-packager . Quad --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite \"--asar.unpack=*.{node,dll}\" \"--ignore=^/(dist|release|[.]cache|[.]github|scripts|video|test)\" \"--ignore=^/node_modules/onnxruntime-web/dist/.*([.]map$|[.]jsep[.])\" \"--ignore=^/node_modules/onnxruntime-node/bin/napi-v6/(darwin|linux|win32/arm64)\" --win32metadata.FileDescription=Quad --win32metadata.ProductName=Quad --win32metadata.CompanyName=Quad",
     "test": "node --test",
     "dist:win": "npm run package && electron-builder --win nsis --prepackaged dist/Quad-win32-x64",
     "dist:mac": "electron-builder --mac",
@@ -23,6 +23,7 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/unbounded": "^5.3.0",
     "koffi": "^3.3.8",
+    "onnxruntime-node": "1.22.0",
     "onnxruntime-web": "1.22.0"
   },
   "productName": "Quad",
@@ -38,7 +39,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "**/*.node"
+      "**/*.node",
+      "**/onnxruntime-node/bin/**/*"
     ],
     "win": {
       "target": "nsis",

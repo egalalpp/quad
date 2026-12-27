@@ -23,6 +23,15 @@ jobs:
         run: npm run dist:win -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check packaged Quad Voice runtime
+        shell: pwsh
+        run: |
+          $bin = 'dist/Quad-win32-x64/resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/win32/x64'
+          foreach ($file in 'onnxruntime_binding.node', 'onnxruntime.dll', 'DirectML.dll', 'dxcompiler.dll', 'dxil.dll') {
+            if (!(Test-Path -LiteralPath (Join-Path $bin $file) -PathType Leaf)) { throw "Missing $file" }
+          }
+          & .\node_modules\.bin\electron.cmd scripts/check-voice-runtime.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Quad Voice runtime check failed' }
       - name: Keep the installer
         uses: actions/upload-artifact@v4
         with:

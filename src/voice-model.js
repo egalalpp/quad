@@ -9,8 +9,8 @@ const path = require('node:path');
 
 const MODEL_URL = 'https://huggingface.co/seanghay/uvr_models/resolve/main/UVR-MDX-NET-Inst_Main.onnx';
 const HASH = '8ab401dfe4a548b87deb64f975294bd56ff946aa32903f53b4b24bb13b2cce1e';
-const BYTES = 52800000;
-const expectedSize = (size) => Math.abs(size - BYTES) <= 50000;
+const BYTES = 52786726;
+const expectedSize = (size) => size === BYTES;
 const folder = () => path.join(app.getPath('userData'), 'karaoke');
 const flag = () => path.join(folder(), 'enabled');
 const model = () => path.join(folder(), 'inst-main.onnx');
@@ -55,7 +55,7 @@ async function download(signal) {
     for await (const chunk of response.body) {
       network.throwIfAborted();
       done += chunk.byteLength;
-      if (done > (length || BYTES + 50000)) throw new Error('invalid');
+      if (done > BYTES) throw new Error('invalid');
       digest.update(chunk);
       if (Date.now() - previous >= 100 || done === length) {
         publish('downloading', done, '', length || BYTES);
@@ -150,7 +150,7 @@ async function clear() {
     if (error.code === 'ENOENT') return [];
     throw error;
   })) {
-    if (/^(?:[a-f0-9]{64}\.wav|[a-f0-9-]+\.part|inst-main\.onnx(?:\.tmp)?)$/.test(file)) {
+    if (/^(?:[a-f0-9]{64}\.(?:wav|qvc)|[a-f0-9-]+\.part|inst-main\.onnx(?:\.tmp)?)$/.test(file)) {
       await fs.unlink(path.join(folder(), file));
     }
   }

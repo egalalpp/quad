@@ -299,7 +299,7 @@
                 <h2 class="setting-title">Quad Voice (beta)</h2>
                 <button class="toggle" id="karaoke-toggle" role="switch" aria-label="Quad Voice (beta)" aria-checked="false" disabled></button>
               </div>
-              <p class="muted">При включении Quad загрузит нейросеть Inst Main (52,8 МБ). Открой локальный или скачанный трек, чтобы отделить вокал на компьютере. Это может занять несколько минут. Часть вокала может остаться.</p>
+              <p class="muted">При включении Quad загрузит нейросеть Inst Main (52,8 МБ). Открой локальный или скачанный трек. Обработка начнётся с текущего места. В Windows Quad сам подключит совместимую видеокарту. Часть вокала может остаться.</p>
               <div id="voice-model" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <g class="voice-weight">
@@ -611,6 +611,7 @@
   <script src="appearance.js"></script>
   <script src="settings.js"></script>
   <script src="stats.js"></script>
+  <script src="voice-player.js"></script>
   <script src="karaoke.js"></script>
   <script src="drop-detector.js"></script>
   <script src="wave-fx.js"></script>
