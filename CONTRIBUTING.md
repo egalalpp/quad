@@ -1,6 +1,6 @@
 # Contributing to Quad
 
-A useful contribution can be as small as a missing tag example or a clearer setup instruction. Check the [open issues](https://github.com/egalalpp/quad/issues) and [roadmap](ROADMAP.md) before starting a large change.
+A useful contribution can be as small as a missing tag example or a clearer setup instruction. Check the [open issues](https://github.com/egalalpp/quad/issues) and [roadmap](ROADMAP.md) before starting a large change. Our [community guidelines](CODE_OF_CONDUCT.md) cover feedback, privacy and reporting problems.
 
 ## Report a problem
 

@@ -25,6 +25,8 @@ The left column matches the English walkthrough. The right column shows the labe
 | Stats · Overview · Charts · Habits · History | Статистика · Обзор · Топы · Привычки · История |
 | Settings → History and Wave learning | Настройки → История и обучение волны |
 | Check for updates | Проверить обновления |
+| Scale · List density · Lyric size | Масштаб · Плотность списков · Размер текста песни |
+| Reduce motion · Live background | Меньше анимаций · Живой фон |
 | Clear statistics, history and preferences | Очистить статистику, историю и профиль вкуса |
 | Disliked tracks → Restore | Не понравились → Вернуть |
 | Spotify → Match | Spotify → Подобрать |

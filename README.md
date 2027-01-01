@@ -129,7 +129,9 @@ Files are limited to 200 MB and 12 minutes. Seeking beyond processed audio tempo
 
 ## Make it yours
 
-Drag the panel dividers to resize the sidebar and queue. In Settings, change the accent color, resize the lyrics or turn off the animated background. To adapt the player itself, start with the [project layout and build instructions](CONTRIBUTING.md#project-layout).
+Drag the panel dividers to resize the sidebar and queue. In Settings, change the accent color, resize the lyrics or turn off the animated background. See [keyboard shortcuts and accessibility options](ACCESSIBILITY.md).
+
+To adapt the player itself, start with the [project layout and build instructions](CONTRIBUTING.md#project-layout).
 
 With Node.js 24 and npm installed, run these commands from a clone of the repository.
 
