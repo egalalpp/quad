@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a reproducible problem with Quad.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security or privacy issues, [report privately](https://github.com/egalalpp/quad/security/advisories/new).
+        Remove account details, tokens, file paths and listening history from any examples.
+  - type: input
+    id: version
+    attributes:
+      label: Quad version
+      description: Check Settings, or give the commit if you built from source.
+      placeholder: "0.4.2"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and installation method
+      placeholder: Windows 11 x64, release installer
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Music source
+      multiple: true
+      options:
+        - Local files
+        - Downloads
+        - Yandex Music
+        - SoundCloud
+        - YouTube Music
+        - Spotify transfer
+        - Independent of source
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the file format and any settings that matter.
+      placeholder: |
+        1. Add a folder of FLAC files.
+        2. Open Library and start playback.
+        3. Seek to the middle of a track.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect, and what happened instead? Include any error message after removing personal details.
+    validations:
+      required: true

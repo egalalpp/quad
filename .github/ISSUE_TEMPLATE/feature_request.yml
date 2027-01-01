@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a change to the player or documentation.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/egalalpp/quad/blob/main/ROADMAP.md) and [existing requests](https://github.com/egalalpp/quad/issues) first.
+        Use examples that do not reveal personal information.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      placeholder: I keep my collection on a removable drive and the folder path sometimes changes.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would make this easier?
+      description: Describe the change and how you would know it worked.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mention relevant platforms, offline use, music sources or workarounds.

@@ -1,12 +1,14 @@
 {
   "name": "quad",
   "version": "0.4.2",
-  "description": "Quad: вся музыка в одном плеере",
+  "description": "A desktop music player with offline playback, mixed playlists and on-device recommendations.",
+  "license": "MIT",
+  "repository": "github:egalalpp/quad",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . Quad --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite \"--asar.unpack=*.{node,dll}\" \"--ignore=^/(dist|release|[.]cache|[.]github|scripts|video|test)\" \"--ignore=^/node_modules/onnxruntime-web/dist/.*([.]map$|[.]jsep[.])\" \"--ignore=^/node_modules/onnxruntime-node/bin/napi-v6/(darwin|linux|win32/arm64)\" --win32metadata.FileDescription=Quad --win32metadata.ProductName=Quad --win32metadata.CompanyName=Quad",
+    "package": "electron-packager . Quad --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite \"--asar.unpack=*.{node,dll}\" \"--ignore=^/(dist|release|[.]cache|[.]github|scripts|video|test|docs|[^/]*[.]md$|[.]env|client_secret|[^/]*[.](pem|key|p12|pfx)$)\" \"--ignore=^/node_modules/onnxruntime-web/dist/.*([.]map$|[.]jsep[.])\" \"--ignore=^/node_modules/onnxruntime-node/bin/napi-v6/(darwin|linux|win32/arm64)\" --win32metadata.FileDescription=Quad --win32metadata.ProductName=Quad --win32metadata.CompanyName=Quad",
     "test": "node --test",
     "dist:win": "npm run package && electron-builder --win nsis --prepackaged dist/Quad-win32-x64",
     "dist:mac": "electron-builder --mac",
@@ -36,6 +38,7 @@
     "files": [
       "src/**/*",
       "assets/**/*",
+      "LICENSE",
       "package.json"
     ],
     "asarUnpack": [

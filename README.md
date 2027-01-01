@@ -1,77 +1,145 @@
-# Quad
+<p align="center">
+  <img src="assets/icon.png" width="82" height="82" alt="">
+</p>
+<h1 align="center">Quad</h1>
+<p align="center">
+  A free desktop music player for your files and favorite services.<br>
+  Play local files offline, build one queue and get recommendations on your device.
+</p>
+<p align="center">
+  <a href="https://github.com/egalalpp/quad/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/egalalpp/quad?style=flat-square&amp;label=release&amp;color=7563cd"></a>
+  <a href="https://github.com/egalalpp/quad/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/egalalpp/quad/total?style=flat-square&amp;color=377d94"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-39826c?style=flat-square"></a>
+  <a href="https://github.com/egalalpp/quad/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/egalalpp/quad?style=flat-square&amp;color=ac703c"></a>
+</p>
+<p align="center">
+  <strong><a href="https://github.com/egalalpp/quad/releases/latest">Download for Windows x64</a></strong> ·
+  <a href="docs/demo/quad.webp">Watch the 17-second demo</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="docs/README.ru.md">Russian guide</a>
+</p>
 
-Quad объединяет музыку с компьютера и из подключённых аккаунтов в одном плеере.
+![Quad library showing a local album, tracks, playback controls and the upcoming queue](docs/screenshots/library.png)
 
-В «Медиатеке» выбери «Вся музыка», чтобы увидеть лайки, локальные файлы и скачанные треки. Через «+» можно собрать плейлист Quad из разных источников. Поиск и «Моя волна» запоминают выбранные сервисы отдельно.
+*These captures use a sample library and English labels for the walkthrough. The v0.4.2 app and installer are in Russian. [Find the matching controls](docs/README.ru.md#controls).*
 
-## Подключение музыки
+## Start listening
 
-Открой «Аккаунты» и выбери источник.
+1. Download the `Quad-Setup-*.exe` installer from [Releases](https://github.com/egalalpp/quad/releases/latest). The Windows installer is unsigned. Check its SHA-256 against the digest on the release page before running it.
+2. Choose **Files** on the welcome screen or open **Accounts → Files**. Add a folder, including its subfolders, or select individual MP3, FLAC and WAV files.
+3. Open **Library → All music** and play a track. Press **Ctrl+K** to search. Use **+** beside a track to start a playlist.
 
-- **Файлы.** Добавь папку с подпапками или несколько файлов MP3, FLAC и WAV. Quad читает теги и обложки, а для синхронного текста ищет одноимённый файл `.lrc` рядом с песней. После изменения папки нажми «Обновить». Удаление источника из Quad оставляет оригиналы на месте.
-- **Яндекс Музыка и SoundCloud.** Войди в нужный сервис. Оба используют неофициальные интерфейсы, которые могут измениться. Доступность полных треков зависит от аккаунта и каталога.
-- **Spotify.** Для переноса своих списков выбери файл Playlist или YourLibrary в формате JSON из архива Spotify. Для переноса через аккаунт укажи Client ID из [Dashboard](https://developer.spotify.com/dashboard) с адресом возврата `http://127.0.0.1:43859/callback`. Нажми «Подобрать», проверь совпадения и создай плейлист. Поиск идёт по артистам и названиям в выбранных источниках. Можно ограничиться файлами на компьютере. Слушать получится только найденные записи. Прямой стриминг Spotify в смешанной очереди не поддерживается. [Правила Spotify](https://developer.spotify.com/policy)
-- **YouTube Music.** Вставь ссылку в поиск или в «Аккаунты». Для музыкальных лайков, своих плейлистов и поиска по каталогу включи YouTube Data API v3 в [Google Cloud](https://console.cloud.google.com/apis/credentials), создай OAuth-клиент для ПК, выбери его JSON в Quad и разреши чтение в браузере. При вводе текста Quad ищет среди загруженных лайков, Enter запускает поиск по каталогу. Доступны ролики, которые разрешено встраивать. [Плеер YouTube](https://developers.google.com/youtube/iframe_api_reference) открывается в видимом окне и ставит видео на паузу при сворачивании.
+Your local collection works offline without an account. Quad reads tags and artwork in place. After changing a folder, choose **Refresh**. Removing a source from Quad leaves the original files on disk.
 
-## Звук и история
+<details>
+<summary>Verify the download and check for updates</summary>
 
-В «Настройках» можно выбрать длительность плавного перехода от 0 до 12 секунд. Значение 0 выключает переходы. Для видео YouTube, отрывков и активного Quad Voice переходы отключены. После перезапуска Quad возвращает трек, позицию и очередь на паузе.
+Open PowerShell in the folder containing the installer. Replace the example filename with the version you downloaded.
 
-В режиме «Авто» волна учитывает дослушивания, пропуски, возвращения к фрагментам, добавления в плейлисты, любимых артистов, жанры и время суток. «Настройки → Не понравились» открывает отдельный список с поиском и кнопкой «Вернуть».
-
-В «Медиатеке» собственные плейлисты Яндекса находятся в «Плейлистах». Чужие плейлисты с отметкой «Мне нравится» и добавленные альбомы-сборники находятся в «Сборниках».
-
-В «Статистике» нажми на название рейтинга для перехода к топу, а на строку — для просмотра её истории. Топы и история открываются по 10 записей. Поиск работает по всему выбранному периоду. В «Привычках» можно переключить график между часами, днями недели и участками треков.
-
-Время прослушивания в Quad исключает паузы и пропущенные перемоткой участки. История и профиль вкуса хранятся на устройстве. В разделе «История и обучение волны» можно остановить запись или удалить накопленные данные. Плейлисты, список скрытых треков и последняя очередь сохраняются отдельно.
-
-## Quad Voice (beta)
-
-Эксперимент выключен по умолчанию. При включении в настройках Quad загружает [UVR-MDX-NET Inst Main](https://huggingface.co/seanghay/uvr_models/blob/main/UVR-MDX-NET-Inst_Main.onnx) размером около 52,8 МБ и сверяет SHA-256. Загрузку можно отменить выключателем. После появления галочки открой страницу локального или скачанного трека и нажми «Quad Voice (beta)».
-
-Модель работает на компьютере. Аудио остаётся на устройстве. В Windows x64 Quad сначала пробует видеокарту через DirectML. Во время обработки метка «GPU» означает, что задействована видеокарта, «CPU» — процессор. Отдельно устанавливать CUDA не нужно.
-
-Quad начинает с места прослушивания. Как только первый фрагмент готов, появляется ползунок вокала от 0 до 100%. При перемотке в необработанное место временно звучит оригинал. Кнопка «Оригинал» останавливает расчёт, готовые фрагменты сохраняются для следующего запуска. Модель и минусовки можно удалить в настройках.
-
-Поддерживаются файлы до 200 МБ и треки до 12 минут. Результат зависит от записи, иногда часть голоса остаётся.
-
-## Что умеет
-
-- Главная со стеной обложек и микс по всем лайкнутым трекам
-- Поиск, карточки артистов и альбомов, медиатека с разделами плейлистов, альбомов и сборников
-- Моя волна на собственном алгоритме: режимы, жанры, эпохи, волна от любого трека
-- Кнопка «Не нравится»: трек больше не попадётся, вернуть можно в настройках
-- Страница трека с текстом, который идёт под музыку
-- Живой фон на волне и странице трека: искры, звёздочки и вспышки от самого звука, взрыв на дропе. Выключается кнопкой «Фон» на волне или в настройках
-- Очередь, «играть следующим», скачивание треков со всеми метаданными, обложкой и текстом
-- Эквалайзер и выбор устройства вывода
-- Настройка внешнего вида: цвета, фон, размеры панелей и обложки
-
-## Установка
-
-Установщик для Windows лежит в разделе [Releases](https://github.com/egalalpp/quad/releases/latest). Подписи у него нет, поэтому Windows покажет предупреждение: «Подробнее», затем «Выполнить в любом случае».
-
-При запуске приложение само проверяет новую версию и предлагает обновиться.
-
-## Разработка
-
-Как добавить новый сервис, написано в начале `src/providers/index.js`.
-
-```bash
-npm install
-npm start
-npm test
+```powershell
+Get-FileHash .\Quad-Setup-0.4.2.exe -Algorithm SHA256
 ```
 
-| Команда | Что собирает |
-|---|---|
-| `npm run package` | папку с приложением для Windows в `dist` |
-| `npm run dist:win` | установщик для Windows в `release` |
-| `npm run dist:mac` | dmg, запускать только на Mac |
-| `npm run dist:mac-on-windows` | zip для Mac прямо на Windows |
+Compare the result with the SHA-256 for that exact file on GitHub. If they differ, do not run the file. Quad checks for new releases on startup. You can also choose **Check for updates** in Settings.
 
-Сборка для Mac на настоящем Mac пока не проверялась.
+</details>
 
-## Новая версия
+## One library, several ways to listen
 
-Обнови версию в `package.json` и `package-lock.json`. На GitHub в Actions запусти «Windows installer» для `main`. Сборка создаст черновик с тегом `vX.Y.Z` и файлом `Quad-Setup-X.Y.Z.exe`. Заполни описание и опубликуй как Latest. Плеер увидит обновление при следующем запуске или по кнопке «Проверить обновления» в настройках.
+- **Keep a playlist together.** Put a local recording next to a SoundCloud favorite. Drag tracks into order or choose **Play next**. Quad restores the queue and position on pause when you return.
+- **Follow a song.** Put `Distant Suns.lrc` next to `Distant Suns.mp3`. Click the artwork in the player to see synced lyrics, then click a line to jump to it.
+- **Rediscover a track.** Open **Stats** to find what you played last month. Filter by source or open a track's history. Listening time excludes pauses and sections you skipped over.
+- **Set up your desk.** Choose an output device, adjust the equalizer and set a crossfade from 0 to 12 seconds. On Windows, use the taskbar mini player or control playback from the tray.
+
+| Home · Browse by cover | My Wave · Start a mix |
+| :---: | :---: |
+| [![Home with a moving wall of album covers](docs/screenshots/home.png)](docs/screenshots/home.png) | [![My Wave with a recommendation and the reason it was selected](docs/screenshots/wave.png)](docs/screenshots/wave.png) |
+| **Now playing · Synced lyrics** | **Stats · Listening history** |
+| [![Track details and a highlighted line of lyrics](docs/screenshots/track.png)](docs/screenshots/track.png) | [![Monthly listening time, top tracks and artists in the sample library](docs/screenshots/stats.png)](docs/screenshots/stats.png) |
+
+<details>
+<summary>Watch the silent walkthrough · 17 seconds</summary>
+
+![Quad moves from the cover wall to the library, synced lyrics, listening stats and My Wave](docs/demo/quad.webp)
+
+</details>
+
+## How My Wave works
+
+Start **My Wave** from a track you like, or choose a source, genre or era. With only local files connected, the entire mix comes from your collection.
+
+1. **Find candidates.** Quad looks for related tracks using your likes, recent listening and the selected sources. With little history it can start from a random selection of local files or suggestions from a connected service.
+2. **Rank on your device.** Finishing songs, replaying sections and adding tracks to playlists help shape the mix. An early skip counts more than a late one. Recent listening and time of day also matter.
+3. **Build the queue.** Quad filters out disliked tracks and spaces out repeat artists, albums and genres. **Auto** adapts as you listen. **Favorites**, **Mix** and **Discover** give you more control over how familiar the next tracks feel.
+
+You can restore a track under **Settings → Disliked tracks**. To stop learning from listening history, use **Settings → History and Wave learning**. Likes and hidden tracks still apply.
+
+## Privacy
+
+Quad stores your file index, playlists, queue, listening history and recommendation profile on your computer. It does not upload your library or listening history to a Quad server. You can clear history, statistics and learned preferences in Settings while keeping your playlists, hidden tracks and last queue.
+
+| When | What goes online |
+| --- | --- |
+| App startup or a manual update check | Quad asks GitHub for the latest release. Local playback works if the check fails. |
+| Connected services | Providers handle sign-in, library requests, artwork, searches, playback and supported likes. Recommendations can request related tracks or search for artists across services. |
+| Yandex Music connected | To identify older downloads, Quad can search Yandex Music using the names of unindexed MP3 files in Quad's download folder. |
+| Lyrics | Local files use the adjacent `.lrc` file. For eligible online tracks, Quad can send the artist and title to LRCLIB when provider lyrics are missing. |
+| Spotify transfer | Matching searches the selected sources for track and artist names. Choose **Files** to match an exported list locally. |
+| Optional features | Discord Rich Presence shares now-playing details with Discord. Enabling Quad Voice downloads a model from Hugging Face. Audio processing runs locally. |
+
+## Optional features
+
+<details>
+<summary>Connect SoundCloud or Yandex Music</summary>
+
+Sign in under **Accounts**. Search and My Wave remember their source choices independently. In the Yandex Music library, your own playlists appear under **Playlists**. Liked playlists from other people and saved compilations appear under **Collections**.
+
+Both integrations use unofficial interfaces that may change. Playback, previews and downloads depend on your account, the catalog and the provider's terms. Where permitted, use the download button to save a track with available tags, artwork and lyrics. Choose the destination folder in Settings.
+
+</details>
+
+<details>
+<summary>Transfer a Spotify playlist</summary>
+
+Under **Accounts → Spotify**, open a `Playlist` or `YourLibrary` JSON file from your Spotify export. For account import, supply a client ID from the [Spotify Dashboard](https://developer.spotify.com/dashboard) with `http://127.0.0.1:43859/callback` as the redirect URI.
+
+Choose the source to search, select **Match**, review the results and save a Quad playlist. Only matched recordings play. Spotify provides the list and the selected library provides the audio. [Spotify developer policy](https://developer.spotify.com/policy)
+
+</details>
+
+<details>
+<summary>Play YouTube Music links or connect a library</summary>
+
+Paste a track link into Search or **Accounts → YouTube Music**. For playlists, music likes and catalog search, enable YouTube Data API v3 in [Google Cloud](https://console.cloud.google.com/apis/credentials). Create a desktop OAuth client, select its JSON file in Quad and grant read access in the browser.
+
+Type to filter loaded likes or press **Enter** to search the catalog. Only embeddable videos play. The [YouTube player](https://developers.google.com/youtube/iframe_api_reference) uses a separate visible window and pauses when minimized.
+
+</details>
+
+<details>
+<summary>Adjust vocals with Quad Voice (beta)</summary>
+
+Enable **Quad Voice** in Settings to download the [Inst Main model](https://huggingface.co/seanghay/uvr_models/blob/main/UVR-MDX-NET-Inst_Main.onnx) (52.8 MB). Quad checks its SHA-256 before use. Turn the option off to cancel the download.
+
+Open a local or downloaded track and select **Quad Voice**. Processing starts at your current position. Once the first section is ready, adjust the vocal level from 0 to 100%. Windows x64 tries DirectML on the GPU first and can fall back to the CPU. Results vary by recording.
+
+Files are limited to 200 MB and 12 minutes. Seeking beyond processed audio temporarily plays the original. Select **Original** to stop processing. Settings lets you remove the model and cached audio. Crossfade is disabled for Quad Voice, previews and YouTube videos.
+
+</details>
+
+## Make it yours
+
+Drag the panel dividers to resize the sidebar and queue. In Settings, change the accent color, resize the lyrics or turn off the animated background. To adapt the player itself, start with the [project layout and build instructions](CONTRIBUTING.md#project-layout).
+
+With Node.js 24 and npm installed, run these commands from a clone of the repository.
+
+```sh
+npm ci
+npm start
+```
+
+Run `npm test` to check your changes. See the [roadmap](ROADMAP.md), [changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md). Please [report security issues privately](SECURITY.md).
+
+## License
+
+Quad's source code is available under the [MIT License](LICENSE). You can use, modify, distribute and sell your own builds. Keep the copyright and license notice with copies or substantial portions of the software. [Third-party components](docs/third-party.md), service content and music retain their own terms.

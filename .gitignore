@@ -1,6 +1,22 @@
 node_modules/
 dist/
+/dist-next/
+/dist-release/
 release/
 video/
 .cache/
 *.log
+
+# Local configuration, provider credentials and signing keys
+.env
+.env.*
+!.env.example
+client_secret*.json
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Desktop metadata
+Thumbs.db
+.DS_Store
